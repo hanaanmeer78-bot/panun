@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="firebase_project_id" translatable="false">sunny-backup-x4flp</string>
+    <string name="firestore_database_id" translatable="false">panun-qlx-db</string>
+    <string name="firebase_api_key" translatable="false">AIzaSyCU3mF2bnuKXO-MfOpTo5QVBFAwuYX4tec</string>
+    <string name="firebase_web_api_key" translatable="false">AIzaSyCtS-TWJD5Q77-K7i9pAp3LAofd58KiHW4</string>
+    <string name="firebase_app_id" translatable="false">1:66787493056:android:fcc2af72750ae101cbd925</string>
+    <string name="google_server_client_id" translatable="false">66787493056-s5bll4gt3r6jdv8ee8nn5mavpkfig6cq.apps.googleusercontent.com</string>
+    <string name="api_base_url" translatable="false">https://panun-qlx-66787493056.asia-southeast1.run.app</string>
+</resources>

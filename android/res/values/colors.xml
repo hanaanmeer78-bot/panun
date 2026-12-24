@@ -2,9 +2,17 @@
 <resources>
     <color name="brand_green">#0C5C4A</color>
     <color name="brand_green_dark">#09493A</color>
+    <color name="brand_tint">#E8F3EF</color>
     <color name="brand_saffron">#C97714</color>
+    <color name="saffron_tint">#FDF3E4</color>
     <color name="bg_ivory">#F6F4EF</color>
+    <color name="surface_soft">#F0EDE6</color>
+    <color name="border">#E1DED6</color>
+    <color name="border_strong">#CBC6BC</color>
     <color name="icon_bg">#FFFFFF</color>
     <color name="ink_dark">#15201C</color>
     <color name="ink_muted">#55635E</color>
+    <color name="ink_subtle">#788580</color>
+    <color name="danger">#B42318</color>
+    <color name="danger_tint">#FEF3F2</color>
 </resources>

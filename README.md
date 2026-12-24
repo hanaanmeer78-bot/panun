@@ -1,44 +1,39 @@
 # PANUN QLX
 
-**PANUN QLX** (*Our Own Marketplace*) is a local buy-and-sell classifieds web and Android application tailored for **Jammu & Kashmir**.
+**PANUN QLX** (*Our Own Marketplace*) is a local buy-and-sell classifieds platform for **Jammu & Kashmir**, available as both a **full native Android app** and a **web app**.
 
-- **Live App:** https://panun-qlx-66787493056.asia-southeast1.run.app
-- **Android APK (v1.1.0):** [Download panun-qlx-v1.1.0.apk](https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx-v1.1.0.apk) *(~746 KB, Android 7.0+, `com.panunqlx.app`)*
-- **Previous APK (v1.0.0):** [panun-qlx-v1.0.0.apk](https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx-v1.0.0.apk) *(Note: if upgrading from v1.0.0 to v1.1.0, uninstall v1.0.0 once before installing v1.1.0 due to a new signing key.)*
+- **Android App (v2.0.0 — Full Native, No WebView):** [Download panun-qlx-v2.0.0.apk](https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx-v2.0.0.apk) *(~3.3 MB, Android 7.0+, `com.panunqlx.app`, versionCode `3`)*
+- **Live Web App:** https://panun-qlx-66787493056.asia-southeast1.run.app
+- **Upgrade note:** If upgrading from `v1.0.0`, uninstall `v1.0.0` once first (new signing key). `v1.1.0` → `v2.0.0` upgrades cleanly in place (same signing key, registered in Firebase Android App `1:66787493056:android:fcc2af72750ae101cbd925`).
 
-## Features
+## Native Android App (`v2.0.0`)
+
+Built with pure native Android UI (`android.jar` API 35 + Google Play Services Auth + AndroidX SwipeRefreshLayout) — **zero WebView, zero browser redirects, zero `firebaseapp.com` popups**:
+
+- **In-App Google Sign-In:** Uses Google Play Services' native Android account picker right inside the app, exchanges the ID token directly with Firebase Auth REST API, and silently refreshes tokens in the background.
+- **Explore Screen:** Emerald header, district picker for all **20 J&K districts**, live debounced search with clear button, Dal Lake hero banner (bundled offline), category chips, sort picker, active filter pills, pull-to-refresh, and a 2-column native listing card grid.
+- **Listing Detail Screen (`ListingDetailActivity`):** Full image, `Available`/`Sold`/`Free` badges, seller info, native Android Share sheet, Save toggle (with sold-item guards), and direct **Send Offer / Message** form backed by Cloud Firestore.
+- **Post / Edit Listing Screen (`PostListingActivity`):** Live character counters (`0/100`, `0/2000`), all 20 J&K districts, gallery photo picker with progressive JPEG compression (≤340 KB), 8 bundled offline preset thumbnails, and `https://` URL option.
+- **Saved Items, My Ads & Offers Inbox:** Full native tabs with real Cloud Firestore REST CRUD — Edit, Mark Sold / Relist, Delete with confirmation dialog, inline seller replies, and Close inquiry controls.
+- **HTTPS Deep Links:** Shared `?listing=<id>` links open directly in `ListingDetailActivity`.
+
+## Features (Web & Android)
 
 - **All 20 J&K Districts:** Srinagar, Jammu, Anantnag, Baramulla, Budgam, Pulwama, Kupwara, Ganderbal, Bandipora, Shopian, Kulgam, Udhampur, Kathua, Samba, Rajouri, Poonch, Reasi, Doda, Kishtwar, and Ramban.
-- **Browse, Search & Share:** Live debounced keyword search, clear button, active filter pills, category chips, price sorting (`Free` badge for ₹0 items), and shareable listing deep links (`?listing=<id>`).
 - **Local Categories:** Cars, Bikes, Mobiles, Properties, Electronics, Furniture, Pashmina & Craft, Saffron & Dry Fruits, and Jobs & Services.
-- **Post, Edit & Manage Ads:** Google Sign-In, progressive client-side photo compression (fits large phone camera photos cleanly), preset gallery thumbnails, validated `https://` image URLs, live character counters, edit/relist/mark-sold controls, and safe delete confirmation modal.
-- **Saved Items & Offers Inbox:** Saved favorites hydrate independently of active search/category filters via `/api/listings?ids=...`; real-time buyer/seller messaging with sold-item offer guards and seller **Close inquiry** controls.
-- **PWA & Offline Support:** Includes `manifest.webmanifest`, circular logos/favicons/Apple Touch Icon, and a lightweight Service Worker (`public/sw.js`) for fast repeat loads and offline shell caching.
-- **Native Android App (`v1.1.0`):** Signed APK with adaptive icon, splash screen timeout safety, HTTPS deep-link intent handling, Chrome Custom Tab handoff for external links/sign-in, API 33+ predictive back gesture + double-tap exit, edge-to-edge bar icon contrast, connectivity-checked retry, and safer photo picker fallback.
+- **Security:** Hardened least-privilege rules in `firestore.rules` (audited `4/5`) enforced on both web and native Android writes.
 
-## Tech Stack
+## Build & Development
 
-- **Backend:** Node.js 22 + Express (`server.js`) with Firebase Admin SDK
-- **Frontend:** HTML, Vanilla CSS, modular JavaScript bundled via `esbuild` (`src/app.js` → `public/dist/app.js`)
-- **Database & Auth:** Cloud Firestore Enterprise (`panun-qlx-db`) + Firebase Auth (Google Sign-In)
-- **Security:** Hardened least-privilege rules in `firestore.rules` (all 20 districts, strict schema/size/ownership checks)
-
-## Local Development
-
+**Web App:**
 ```bash
 bun install # or npm install
 npm run build
 npm start
 ```
 
-The server listens on `http://localhost:8080` (respecting the `PORT` environment variable).
-
-## Key Files
-
-- `server.js` — Express server, smart static caching, `/api/health`, `/api/listings`, `/api/listings/:id`, `?ids=` hydration, and idempotent Firestore seeding
-- `seedData.js` — Initial Jammu & Kashmir showcase listings
-- `src/app.js` & `src/firebase.js` — Client marketplace logic, Firebase Auth, and real-time Firestore listeners
-- `public/` — `index.html`, `styles.css`, `sw.js`, `manifest.webmanifest`, `icons/`, and `images/`
-- `android/` — Lightweight native Android project (`aapt2` + `javac` + `d8` + `apksigner`)
-- `firebase-blueprint.json` — Entity schemas and Firestore collection mapping
-- `firestore.rules` — Security rules for `listings`, `favorites`, and `inquiries`
+**Native Android APK:**
+```bash
+bash android/fetch-deps.sh   # downloads Play Services Auth + SwipeRefreshLayout AARs from Google Maven
+bash android/build-apk.sh    # compiles, dexes, bundles offline assets, aligns, signs & verifies APK
+```

@@ -20,6 +20,8 @@
 !releases/*.apk
 android/build/
 android/dist/
+android/deps/
+android/assets/
 android/*.jks
 android/.keystore.pass
 public/dist/*.map
