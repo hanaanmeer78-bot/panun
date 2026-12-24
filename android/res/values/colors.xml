@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_green">#0C5C4A</color>
+    <color name="brand_green_dark">#09493A</color>
+    <color name="brand_saffron">#C97714</color>
+    <color name="bg_ivory">#F6F4EF</color>
+    <color name="icon_bg">#FFFFFF</color>
+    <color name="ink_dark">#15201C</color>
+    <color name="ink_muted">#55635E</color>
+</resources>

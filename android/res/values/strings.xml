@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PANUN QLX</string>
+    <string name="tagline">Our Own Marketplace</string>
+    <string name="offline_title">No Internet Connection</string>
+    <string name="offline_body">Please check your mobile data or Wi-Fi and try again to browse Panun QLX listings across Jammu &amp; Kashmir.</string>
+    <string name="retry">Retry</string>
+    <string name="open_browser">Open in Browser</string>
+</resources>
