@@ -1,0 +1,250 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection /listings/{listingId} (auto ID or server seed ID)
+//     fields: ownerId (string, immutable, <=128), sellerName (string, <=80),
+//             title (string, 4..100), description (string, 10..2000),
+//             category (enum string, <=40), price (number, 0..500000000),
+//             condition (enum string, <=32), district (enum string, <=40),
+//             locality (string, 1..80), imageUrl (safe path/https/data-jpeg/data-webp, <=350000),
+//             negotiable (bool), isFeatured (bool, immutable server-controlled),
+//             isPublic (bool), status ('active'|'sold'),
+//             createdAt (ISO-8601 UTC string, immutable, <=40), updatedAt (ISO-8601 UTC string, <=40)
+// - Collection /favorites/{favoriteId} (ID: {uid}_{listingId})
+//     fields: ownerId (string, immutable, <=128), listingId (valid doc ID, <=128),
+//             createdAt (ISO-8601 UTC string, immutable, <=40)
+// - Collection /inquiries/{inquiryId} (auto ID)
+//     fields: listingId (valid doc ID, <=128), listingTitle (string, matches listing.title, <=100),
+//             sellerId (string, matches listing.ownerId, <=128), sellerName (string, matches listing.sellerName, <=80),
+//             buyerId (string, == request.auth.uid on create, <=128), buyerName (string, <=80),
+//             offerPrice (number, 0..500000000), message (string, 1..1000),
+//             sellerReply (string, <=1000), status ('open'|'replied'|'closed'),
+//             createdAt (ISO-8601 UTC string, immutable, <=40), updatedAt (ISO-8601 UTC string, <=40)
+//
+// Access Matrix:
+// - /listings/{listingId}
+//     get, list: owner only (public catalog browsed server-side via Admin SDK)
+//     create: authenticated user with ownerId == request.auth.uid, isFeatured == false, status == 'active', isPublic == true
+//     update: owner only; ownerId, isFeatured, createdAt immutable; status/isPublic synced
+//     delete: owner only
+// - /favorites/{favoriteId}
+//     get, list: owner only (ownerId == request.auth.uid)
+//     create: authenticated owner with deterministic ID {uid}_{listingId} referencing an existing active/public listing (or own listing)
+//     update: denied
+//     delete: owner only
+// - /inquiries/{inquiryId}
+//     get, list: buyer or seller only (buyerId == uid || sellerId == uid)
+//     create: authenticated buyer (buyerId == uid != sellerId) referencing an existing active listing with matching sellerId, listingTitle, and sellerName
+//     update: seller only when not closed; strictly sellerReply (non-empty when replied), status ('replied'|'closed'), updatedAt
+//     delete: denied
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() <= maxLen && val.trim().size() >= minLen;
+    }
+
+    function isValidDocId(val) {
+      return val is string && val.size() >= 1 && val.size() <= 128
+        && val.matches("^[A-Za-z0-9._-]+$")
+        && !val.matches(".*[.][.].*");
+    }
+
+    function isIsoTimestampString(val) {
+      return val is string && val.size() >= 20 && val.size() <= 30
+        && val.matches("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d([.]\\d{1,3})?Z$");
+    }
+
+    function isValidCategory(val) {
+      return val in [
+        'Cars',
+        'Bikes',
+        'Mobiles',
+        'Properties',
+        'Electronics',
+        'Furniture',
+        'Pashmina & Craft',
+        'Saffron & Dry Fruits',
+        'Jobs & Services'
+      ];
+    }
+
+    function isValidCondition(val) {
+      return val in ['New', 'Used - Like New', 'Used - Good', 'Service'];
+    }
+
+    function isValidDistrict(val) {
+      return val in [
+        'Srinagar',
+        'Jammu',
+        'Anantnag',
+        'Baramulla',
+        'Budgam',
+        'Pulwama',
+        'Kupwara',
+        'Ganderbal',
+        'Bandipora',
+        'Shopian',
+        'Kulgam'
+      ];
+    }
+
+    function isValidImageUrl(url) {
+      return url is string && url.size() >= 8 && url.size() <= 350000
+        && (
+          (url.matches("^/images/[a-zA-Z0-9._-]+$") && !url.matches(".*[.][.].*"))
+          || (url.size() <= 2048 && url.matches("^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^\\s]*)?$"))
+          || url.matches("^data:image/jpeg;base64,[A-Za-z0-9+/=]+$")
+          || url.matches("^data:image/webp;base64,[A-Za-z0-9+/=]+$")
+        );
+    }
+
+    function isValidListing(data) {
+      return hasRequiredFields([
+          'ownerId', 'sellerName', 'title', 'description', 'category',
+          'price', 'condition', 'district', 'locality', 'imageUrl',
+          'negotiable', 'isFeatured', 'isPublic', 'status', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'sellerName', 'title', 'description', 'category',
+          'price', 'condition', 'district', 'locality', 'imageUrl',
+          'negotiable', 'isFeatured', 'isPublic', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isNonEmptyString(data.ownerId, 1, 128)
+        && isNonEmptyString(data.sellerName, 1, 80)
+        && isNonEmptyString(data.title, 4, 100)
+        && isNonEmptyString(data.description, 10, 2000)
+        && isValidCategory(data.category)
+        && data.price is number && data.price >= 0 && data.price <= 500000000
+        && isValidCondition(data.condition)
+        && isValidDistrict(data.district)
+        && isNonEmptyString(data.locality, 1, 80)
+        && isValidImageUrl(data.imageUrl)
+        && data.negotiable is bool
+        && data.isFeatured is bool
+        && data.isPublic is bool
+        && data.status in ['active', 'sold']
+        && ((data.status == 'active' && data.isPublic == true) || (data.status == 'sold' && data.isPublic == false))
+        && isIsoTimestampString(data.createdAt)
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    function isValidFavorite(data) {
+      return hasRequiredFields(['ownerId', 'listingId', 'createdAt'])
+        && hasOnlyAllowedFields(['ownerId', 'listingId', 'createdAt'])
+        && isNonEmptyString(data.ownerId, 1, 128)
+        && isValidDocId(data.listingId)
+        && isIsoTimestampString(data.createdAt);
+    }
+
+    function isValidInquiry(data) {
+      return hasRequiredFields([
+          'listingId', 'listingTitle', 'sellerId', 'sellerName',
+          'buyerId', 'buyerName', 'offerPrice', 'message',
+          'sellerReply', 'status', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'listingId', 'listingTitle', 'sellerId', 'sellerName',
+          'buyerId', 'buyerName', 'offerPrice', 'message',
+          'sellerReply', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidDocId(data.listingId)
+        && isNonEmptyString(data.listingTitle, 1, 100)
+        && isNonEmptyString(data.sellerId, 1, 128)
+        && isNonEmptyString(data.sellerName, 1, 80)
+        && isNonEmptyString(data.buyerId, 1, 128)
+        && isNonEmptyString(data.buyerName, 1, 80)
+        && data.offerPrice is number && data.offerPrice >= 0 && data.offerPrice <= 500000000
+        && isNonEmptyString(data.message, 1, 1000)
+        && data.sellerReply is string && data.sellerReply.size() <= 1000
+        && data.status in ['open', 'replied', 'closed']
+        && isIsoTimestampString(data.createdAt)
+        && isIsoTimestampString(data.updatedAt);
+    }
+
+    match /listings/{listingId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.isFeatured == false
+        && request.resource.data.status == 'active'
+        && request.resource.data.isPublic == true
+        && isValidListing(request.resource.data);
+
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'isFeatured', 'createdAt'])
+        && isValidListing(request.resource.data);
+
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /favorites/{favoriteId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && favoriteId == request.auth.uid + '_' + request.resource.data.listingId
+        && isValidFavorite(request.resource.data)
+        && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
+        && (
+          (get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.isPublic == true
+            && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'active')
+          || get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerId == request.auth.uid
+        );
+
+      allow update: if false;
+
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /inquiries/{inquiryId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.buyerId == request.auth.uid || resource.data.sellerId == request.auth.uid);
+
+      allow create: if isAuthenticated()
+        && request.resource.data.buyerId == request.auth.uid
+        && request.resource.data.buyerId != request.resource.data.sellerId
+        && request.resource.data.status == 'open'
+        && request.resource.data.sellerReply == ''
+        && isValidInquiry(request.resource.data)
+        && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerId == request.resource.data.sellerId
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.title == request.resource.data.listingTitle
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.sellerName == request.resource.data.sellerName
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'active'
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.isPublic == true;
+
+      allow update: if isAuthenticated()
+        && resource.data.sellerId == request.auth.uid
+        && resource.data.status != 'closed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sellerReply', 'status', 'updatedAt'])
+        && request.resource.data.status in ['replied', 'closed']
+        && (request.resource.data.status != 'replied' || request.resource.data.sellerReply.trim().size() > 0)
+        && isValidInquiry(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

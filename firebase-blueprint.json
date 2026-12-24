@@ -1,0 +1,222 @@
+{
+  "entities": {
+    "Listing": {
+      "title": "Marketplace Listing",
+      "description": "A local buy-and-sell classified ad posted on Panun QLX.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the seller, or 'panun-qlx-showcase' for seeded showcase ads.",
+          "maxLength": 128
+        },
+        "sellerName": {
+          "type": "string",
+          "description": "Public display name of the seller.",
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "description": "Short headline of the item or service.",
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed description of the item, condition, and handover notes.",
+          "maxLength": 2000
+        },
+        "category": {
+          "type": "string",
+          "description": "Marketplace category.",
+          "maxLength": 40
+        },
+        "price": {
+          "type": "number",
+          "description": "Asking price in INR."
+        },
+        "condition": {
+          "type": "string",
+          "description": "Item condition label (New, Used - Like New, Used - Good, Service).",
+          "maxLength": 32
+        },
+        "district": {
+          "type": "string",
+          "description": "Jammu & Kashmir district name.",
+          "maxLength": 40
+        },
+        "locality": {
+          "type": "string",
+          "description": "Neighborhood, town, or market area.",
+          "maxLength": 80
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Relative /images/ path, https:// image URL, or compressed JPEG data URL.",
+          "maxLength": 350000
+        },
+        "negotiable": {
+          "type": "boolean",
+          "description": "Whether the seller is open to price offers."
+        },
+        "isFeatured": {
+          "type": "boolean",
+          "description": "Highlight flag (controlled server-side only)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether the listing is visible in the public marketplace feed."
+        },
+        "status": {
+          "type": "string",
+          "description": "Listing lifecycle status: active or sold.",
+          "pattern": "^(active|sold)$"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp when created.",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp when last updated.",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "sellerName",
+        "title",
+        "description",
+        "category",
+        "price",
+        "condition",
+        "district",
+        "locality",
+        "imageUrl",
+        "negotiable",
+        "isFeatured",
+        "isPublic",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Favorite": {
+      "title": "Saved Favorite",
+      "description": "A user's bookmarked listing.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who saved the listing.",
+          "maxLength": 128
+        },
+        "listingId": {
+          "type": "string",
+          "description": "Referenced listing document ID.",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp when saved.",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "listingId", "createdAt"]
+    },
+    "Inquiry": {
+      "title": "Buyer Inquiry",
+      "description": "A private offer or message sent by a buyer to a seller for a specific listing.",
+      "type": "object",
+      "properties": {
+        "listingId": {
+          "type": "string",
+          "description": "Referenced listing document ID.",
+          "maxLength": 128
+        },
+        "listingTitle": {
+          "type": "string",
+          "description": "Snapshot of the listing title.",
+          "maxLength": 100
+        },
+        "sellerId": {
+          "type": "string",
+          "description": "UID of the seller receiving the inquiry.",
+          "maxLength": 128
+        },
+        "sellerName": {
+          "type": "string",
+          "description": "Display name of the seller.",
+          "maxLength": 80
+        },
+        "buyerId": {
+          "type": "string",
+          "description": "UID of the buyer sending the inquiry.",
+          "maxLength": 128
+        },
+        "buyerName": {
+          "type": "string",
+          "description": "Display name of the buyer.",
+          "maxLength": 80
+        },
+        "offerPrice": {
+          "type": "number",
+          "description": "Optional offered price in INR (0 when no custom offer)."
+        },
+        "message": {
+          "type": "string",
+          "description": "Inquiry message content.",
+          "maxLength": 1000
+        },
+        "sellerReply": {
+          "type": "string",
+          "description": "Optional reply from the seller.",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "description": "Inquiry status: open, replied, or closed.",
+          "pattern": "^(open|replied|closed)$"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp when created.",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp when updated.",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "listingId",
+        "listingTitle",
+        "sellerId",
+        "sellerName",
+        "buyerId",
+        "buyerName",
+        "offerPrice",
+        "message",
+        "sellerReply",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/listings/{listingId}": {
+      "schema": "Listing",
+      "description": "Public marketplace listings and owner-managed ads."
+    },
+    "/favorites/{favoriteId}": {
+      "schema": "Favorite",
+      "description": "Per-user saved listings keyed as {uid}_{listingId}."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": "Inquiry",
+      "description": "Private buyer-to-seller offers and messages."
+    }
+  }
+}
