@@ -54,6 +54,10 @@ textarea {
   color: inherit;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1298,6 +1302,30 @@ textarea {
     align-items: flex-start;
     padding: 26px 0;
   }
+  .view-tabs-wrap {
+    padding: 16px 0 12px;
+    gap: 10px;
+  }
+  .view-tabs {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .view-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .view-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 0.88rem;
+    padding: 7px 12px;
+  }
+  .toolbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
   .listings-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
@@ -1312,13 +1340,305 @@ textarea {
   .container {
     width: calc(100% - 20px);
   }
+  .header-inner {
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 60px;
+    padding: 8px 0;
+  }
+  .brand {
+    gap: 7px;
+  }
+  .brand-mark {
+    width: 36px;
+    height: 36px;
+  }
+  .brand-text strong {
+    font-size: 1rem;
+  }
+  .brand-text small {
+    display: none;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .icon-nav-btn {
+    padding: 7px 7px;
+  }
+  .auth-btn {
+    padding: 6px 9px;
+    font-size: 0.8rem;
+    max-width: 90px;
+  }
+  .sell-btn {
+    padding: 7px 11px;
+    font-size: 0.82rem;
+    gap: 4px;
+  }
+  .search-divider {
+    margin: 0 6px;
+  }
+  .district-wrap select {
+    font-size: 0.82rem;
+    max-width: 104px;
+  }
+  #search-input {
+    font-size: 0.86rem;
+  }
   .listings-grid {
     grid-template-columns: 1fr;
   }
   .field-row {
     grid-template-columns: 1fr;
   }
-  .brand-text small {
-    display: none;
+}
+
+/* Focus accessibility */
+:focus-visible {
+  outline: 2.5px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.search-shell :focus-visible {
+  outline: none;
+}
+
+/* Search clear button */
+.search-clear {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-soft);
+  color: var(--ink-muted);
+  font-size: 1.15rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  margin-right: 6px;
+  flex-shrink: 0;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.search-clear:hover {
+  background: var(--border);
+  color: var(--ink);
+}
+
+/* Active filter pills */
+.active-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: 1px solid #cce3db;
+}
+
+.filter-pill button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+}
+
+.filter-clear-all {
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.filter-clear-all:hover {
+  color: var(--ink);
+}
+
+/* Label row & character counters */
+.label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.char-count {
+  font-size: 0.74rem;
+  color: var(--ink-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Compact delete confirmation modal */
+.modal-dialog.modal-compact {
+  width: min(420px, 100%);
+}
+
+.btn-danger {
+  border: 0;
+  background: var(--danger);
+  color: #fff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.9rem;
+  padding: 10px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: filter 140ms ease;
+}
+
+.btn-danger:hover {
+  filter: brightness(0.92);
+}
+
+.btn-danger:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+/* Detail modal share & sold notice */
+.detail-action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn-share {
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.84rem;
+  padding: 8px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 140ms ease;
+}
+
+.btn-share:hover {
+  background: var(--surface-soft);
+}
+
+.sold-notice {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+
+/* Inquiry status badges & seller actions */
+.inquiry-status.status-open {
+  background: var(--saffron-tint);
+  color: #8f5007;
+}
+
+.inquiry-status.status-replied {
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+
+.inquiry-status.status-closed {
+  background: var(--surface-soft);
+  color: var(--ink-subtle);
+}
+
+.inquiry-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.btn-link-subtle {
+  border: 0;
+  background: transparent;
+  color: var(--ink-subtle);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.btn-link-subtle:hover {
+  color: var(--danger);
+  text-decoration: underline;
+}
+
+/* Android download link styling */
+.android-download-link {
+  text-decoration: none;
+  color: var(--brand);
+}
+
+.android-download-link:hover {
+  text-decoration: underline;
+}
+
+.footer-links {
+  flex-wrap: wrap;
+}
+
+/* Smooth touch scroll & tap polish */
+@media (hover: none) {
+  .listing-card:hover {
+    transform: none;
   }
+}
+
+.card-badge.badge-free {
+  background: var(--brand);
+  color: #fff;
+}
+
+.nav-count {
+  line-height: 1;
+}
+
+/* Missing saved listing hint */
+.saved-missing-bar {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.card-owner-actions button:hover {
+  background: var(--surface-soft);
+}
+
+.card-owner-actions .btn-danger-soft:hover {
+  background: #fde4e2;
 }

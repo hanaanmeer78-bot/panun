@@ -101,7 +101,16 @@ service cloud.firestore {
         'Ganderbal',
         'Bandipora',
         'Shopian',
-        'Kulgam'
+        'Kulgam',
+        'Udhampur',
+        'Kathua',
+        'Samba',
+        'Rajouri',
+        'Poonch',
+        'Reasi',
+        'Doda',
+        'Kishtwar',
+        'Ramban'
       ];
     }
 
@@ -109,7 +118,7 @@ service cloud.firestore {
       return url is string && url.size() >= 8 && url.size() <= 350000
         && (
           (url.matches("^/images/[a-zA-Z0-9._-]+$") && !url.matches(".*[.][.].*"))
-          || (url.size() <= 2048 && url.matches("^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^\\s]*)?$"))
+          || (url.size() <= 2048 && url.matches("^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^\\s\"'<>]*)?$"))
           || url.matches("^data:image/jpeg;base64,[A-Za-z0-9+/=]+$")
           || url.matches("^data:image/webp;base64,[A-Za-z0-9+/=]+$")
         );
@@ -182,6 +191,7 @@ service cloud.firestore {
       allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
 
       allow create: if isAuthenticated()
+        && isValidDocId(listingId)
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.isFeatured == false
         && request.resource.data.status == 'active'
@@ -190,7 +200,7 @@ service cloud.firestore {
 
       allow update: if isAuthenticated()
         && resource.data.ownerId == request.auth.uid
-        && areImmutableFieldsUnchanged(['ownerId', 'isFeatured', 'createdAt'])
+        && areImmutableFieldsUnchanged(['ownerId', 'sellerName', 'isFeatured', 'createdAt'])
         && isValidListing(request.resource.data);
 
       allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
@@ -237,8 +247,9 @@ service cloud.firestore {
         && resource.data.status != 'closed'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sellerReply', 'status', 'updatedAt'])
         && request.resource.data.status in ['replied', 'closed']
+        && isValidInquiry(request.resource.data)
         && (request.resource.data.status != 'replied' || request.resource.data.sellerReply.trim().size() > 0)
-        && isValidInquiry(request.resource.data);
+        && (request.resource.data.status != 'closed' || request.resource.data.sellerReply == resource.data.sellerReply);
 
       allow delete: if false;
     }

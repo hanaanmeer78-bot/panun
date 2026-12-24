@@ -7,7 +7,8 @@ BT="${SDK}/build-tools/35.0.0"
 PLATFORM="${SDK}/platforms/android-35/android.jar"
 BUILD="${SCRIPT_DIR}/build"
 DIST="${SCRIPT_DIR}/dist"
-APK_NAME="panun-qlx-v1.0.0.apk"
+VERSION_NAME="$(python3 -c "import xml.etree.ElementTree as ET; print(ET.parse('${SCRIPT_DIR}/AndroidManifest.xml').getroot().attrib['{http://schemas.android.com/apk/res/android}versionName'])")"
+APK_NAME="panun-qlx-v${VERSION_NAME}.apk"
 KEYSTORE="${SCRIPT_DIR}/panun-qlx-release.jks"
 PASS_FILE="${SCRIPT_DIR}/.keystore.pass"
 KEY_ALIAS="panunqlx"
@@ -81,6 +82,7 @@ fi
   "${BUILD}/aligned.apk"
 
 "${BT}/apksigner" verify --verbose "${DIST}/${APK_NAME}"
-"${BT}/aapt2" dump badging "${DIST}/${APK_NAME}" | head -n 12
+"${BT}/aapt2" dump badging "${DIST}/${APK_NAME}" > "${BUILD}/badging.txt"
+head -n 12 "${BUILD}/badging.txt"
 ls -lh "${DIST}/${APK_NAME}"
 echo "SUCCESS: ${DIST}/${APK_NAME}"

@@ -53,49 +53,136 @@ async function ensureSeedListings() {
 // Security headers for browser safety
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   next();
 });
 
-// Static assets
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+// Static assets with smart cache headers so deploys take effect immediately
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    maxAge: '1d',
+    setHeaders(res, filePath) {
+      const base = path.basename(filePath);
+      if (
+        base === 'index.html' ||
+        base === 'sw.js' ||
+        base === 'manifest.webmanifest' ||
+        base === 'styles.css' ||
+        filePath.includes(`${path.sep}dist${path.sep}`)
+      ) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (
+        filePath.includes(`${path.sep}images${path.sep}`) ||
+        filePath.includes(`${path.sep}icons${path.sep}`)
+      ) {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+      }
+    }
+  })
+);
+
+function isValidListingId(id) {
+  return (
+    typeof id === 'string' &&
+    id.length >= 1 &&
+    id.length <= 128 &&
+    /^[A-Za-z0-9._-]+$/.test(id) &&
+    !id.includes('..')
+  );
+}
+
+function normalizeListing(doc) {
+  const d = doc.data() || {};
+  return {
+    id: doc.id,
+    ownerId: d.ownerId || '',
+    sellerName: d.sellerName || 'Local Seller',
+    title: d.title || '',
+    description: d.description || '',
+    category: d.category || 'Other',
+    price: Number(d.price) || 0,
+    condition: d.condition || 'Used - Good',
+    district: d.district || 'Srinagar',
+    locality: d.locality || '',
+    imageUrl: d.imageUrl || '/images/swift-car.jpg',
+    negotiable: Boolean(d.negotiable),
+    isFeatured: Boolean(d.isFeatured),
+    isPublic: Boolean(d.isPublic),
+    status: d.status === 'sold' ? 'sold' : 'active',
+    createdAt: d.createdAt || '',
+    updatedAt: d.updatedAt || ''
+  };
+}
 
 // Health endpoint
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'panun-qlx', database: firebaseConfig.firestoreDatabaseId });
 });
 
-// Public read-only catalog endpoint backed directly by Firestore Enterprise
+// Single listing endpoint (supports shareable ?listing=<id> deep links and sold status display)
+app.get('/api/listings/:id', async (req, res) => {
+  if (!db) {
+    return res.status(503).json({ error: 'Database unavailable' });
+  }
+  const id = String(req.params.id || '').trim();
+  if (!isValidListingId(id)) {
+    return res.status(400).json({ error: 'Invalid listing ID' });
+  }
+  try {
+    await ensureSeedListings();
+    const docSnap = await db.collection('listings').doc(id).get();
+    if (!docSnap.exists) {
+      return res.status(404).json({ error: 'Listing not found' });
+    }
+    const item = normalizeListing(docSnap);
+    if (!item.isPublic && item.status !== 'sold') {
+      return res.status(404).json({ error: 'Listing not found' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ item });
+  } catch (err) {
+    console.error('GET /api/listings/:id failed:', err.message);
+    return res.status(500).json({ error: 'Unable to load listing right now.' });
+  }
+});
+
+// Public catalog endpoint (supports search/filter/sort and ?ids= batch hydration for Saved Items)
 app.get('/api/listings', async (req, res) => {
   if (!db) {
     return res.status(503).json({ error: 'Database unavailable' });
   }
   try {
     await ensureSeedListings();
-    const snap = await db.collection('listings').where('isPublic', '==', true).limit(200).get();
+
+    const idsParam = String(req.query.ids || '').trim();
+    if (idsParam) {
+      const uniqueIds = Array.from(
+        new Set(
+          idsParam
+            .split(',')
+            .map((s) => s.trim())
+            .filter(isValidListingId)
+        )
+      ).slice(0, 100);
+      if (uniqueIds.length === 0) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({ items: [], total: 0 });
+      }
+      const refs = uniqueIds.map((id) => db.collection('listings').doc(id));
+      const snaps = await db.getAll(...refs);
+      const items = snaps
+        .filter((s) => s.exists)
+        .map(normalizeListing)
+        .filter((item) => item.isPublic || item.status === 'sold');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ items, total: items.length });
+    }
+
+    const snap = await db.collection('listings').where('isPublic', '==', true).limit(500).get();
     let items = snap.docs
-      .map((doc) => {
-        const d = doc.data();
-        return {
-          id: doc.id,
-          ownerId: d.ownerId || '',
-          sellerName: d.sellerName || 'Local Seller',
-          title: d.title || '',
-          description: d.description || '',
-          category: d.category || 'Other',
-          price: Number(d.price) || 0,
-          condition: d.condition || 'Used - Good',
-          district: d.district || 'Srinagar',
-          locality: d.locality || '',
-          imageUrl: d.imageUrl || '/images/swift-car.jpg',
-          negotiable: Boolean(d.negotiable),
-          isFeatured: Boolean(d.isFeatured),
-          isPublic: Boolean(d.isPublic),
-          status: d.status === 'sold' ? 'sold' : 'active',
-          createdAt: d.createdAt || '',
-          updatedAt: d.updatedAt || ''
-        };
-      })
+      .map(normalizeListing)
       .filter((item) => item.status === 'active');
 
     const q = String(req.query.q || '').trim().toLowerCase();
@@ -110,11 +197,19 @@ app.get('/api/listings', async (req, res) => {
       items = items.filter((item) => item.district === district);
     }
     if (q) {
+      const terms = q.split(/\s+/).filter(Boolean);
       items = items.filter((item) => {
         const haystack = `${item.title} ${item.description} ${item.category} ${item.district} ${item.locality} ${item.sellerName}`.toLowerCase();
-        return haystack.includes(q);
+        return terms.every((term) => haystack.includes(term));
       });
     }
+
+    const nowMs = Date.now();
+    const safeCreatedMs = (iso) => {
+      const ms = Date.parse(iso || '');
+      if (!Number.isFinite(ms)) return 0;
+      return Math.min(ms, nowMs);
+    };
 
     if (sort === 'price_asc') {
       items.sort((a, b) => a.price - b.price);
@@ -123,7 +218,7 @@ app.get('/api/listings', async (req, res) => {
     } else {
       items.sort((a, b) => {
         if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
-        return String(b.createdAt).localeCompare(String(a.createdAt));
+        return safeCreatedMs(b.createdAt) - safeCreatedMs(a.createdAt);
       });
     }
 
@@ -140,13 +235,20 @@ app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ error: 'Not found' });
   }
+  res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 const port = Number(process.env.PORT || 8080);
 const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
-app.listen(port, host, () => {
+const server = app.listen(port, host, () => {
   console.log(`Panun QLX running at http://localhost:${port}`);
   ensureSeedListings();
 });
+
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => {
+    server.close(() => process.exit(0));
+  });
+}

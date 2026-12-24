@@ -6,4 +6,6 @@
     <string name="offline_body">Please check your mobile data or Wi-Fi and try again to browse Panun QLX listings across Jammu &amp; Kashmir.</string>
     <string name="retry">Retry</string>
     <string name="open_browser">Open in Browser</string>
+    <string name="exit_hint">Press back again to exit</string>
+    <string name="still_offline">Still offline. Please check your connection.</string>
 </resources>

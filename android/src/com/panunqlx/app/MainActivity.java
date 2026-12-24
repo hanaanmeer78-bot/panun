@@ -3,6 +3,7 @@ package com.panunqlx.app;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -11,9 +12,14 @@ import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Message;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -21,6 +27,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -36,40 +43,60 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 public class MainActivity extends Activity {
     private static final String APP_URL = "https://panun-qlx-66787493056.asia-southeast1.run.app";
     private static final String APP_HOST = "panun-qlx-66787493056.asia-southeast1.run.app";
+    private static final String USER_AGENT_SUFFIX = " PanunQLX-Android/1.1.0";
     private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final long SPLASH_TIMEOUT_MS = 8000L;
+    private static final long BACK_EXIT_INTERVAL_MS = 2000L;
+
+    // Chrome Custom Tab intent extras (zero AndroidX dependency)
+    private static final String EXTRA_CUSTOM_TABS_SESSION = "android.support.customtabs.extra.SESSION";
+    private static final String EXTRA_CUSTOM_TABS_TOOLBAR_COLOR = "android.support.customtabs.extra.TOOLBAR_COLOR";
 
     private WebView webView;
     private ProgressBar progressBar;
     private View splashOverlay;
     private View offlineOverlay;
     private ValueCallback<Uri[]> filePathCallback;
+    private Handler mainHandler;
+    private Runnable splashTimeoutRunnable;
+    private OnBackInvokedCallback backInvokedCallback;
     private boolean firstLoadFinished = false;
     private boolean hasMainFrameError = false;
+    private long lastBackPressMs = 0L;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        mainHandler = new Handler(Looper.getMainLooper());
 
         Window window = getWindow();
         window.setStatusBarColor(getColor(R.color.brand_green));
         window.setNavigationBarColor(getColor(R.color.bg_ivory));
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(getColor(R.color.bg_ivory));
+        root.setBackgroundColor(getColor(R.color.brand_green));
+
+        FrameLayout contentContainer = new FrameLayout(this);
+        contentContainer.setBackgroundColor(getColor(R.color.bg_ivory));
+        root.addView(contentContainer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        ));
 
         // WebView
         webView = new WebView(this);
         webView.setBackgroundColor(getColor(R.color.bg_ivory));
-        FrameLayout.LayoutParams webParams = new FrameLayout.LayoutParams(
+        contentContainer.addView(webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
-        );
-        root.addView(webView, webParams);
+        ));
 
         // Top saffron progress bar
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -86,29 +113,28 @@ public class MainActivity extends Activity {
         layers.setId(0, android.R.id.background);
         layers.setId(1, android.R.id.progress);
         progressBar.setProgressDrawable(layers);
-        FrameLayout.LayoutParams barParams = new FrameLayout.LayoutParams(
+        contentContainer.addView(progressBar, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(3),
                 Gravity.TOP
-        );
-        root.addView(progressBar, barParams);
+        ));
 
         // Offline overlay
         offlineOverlay = buildOfflineView();
         offlineOverlay.setVisibility(View.GONE);
-        root.addView(offlineOverlay, new FrameLayout.LayoutParams(
+        contentContainer.addView(offlineOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
         // Splash overlay
         splashOverlay = buildSplashView();
-        root.addView(splashOverlay, new FrameLayout.LayoutParams(
+        contentContainer.addView(splashOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         ));
 
-        // Apply safe-area padding for modern Android edge-to-edge displays
+        // Safe-area padding for edge-to-edge Android 11–16 displays
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
@@ -118,14 +144,101 @@ public class MainActivity extends Activity {
         }
 
         setContentView(root);
+        configureSystemBarIcons(window, root);
+        configureBackNavigation();
         configureWebView();
 
-        if (savedInstanceState != null) {
+        // Safety timeout so users never get stuck on splash on slow networks
+        splashTimeoutRunnable = () -> {
+            if (!firstLoadFinished) {
+                firstLoadFinished = true;
+                hideSplash();
+            }
+        };
+        mainHandler.postDelayed(splashTimeoutRunnable, SPLASH_TIMEOUT_MS);
+
+        String startUrl = resolveLaunchUrl(getIntent());
+        if (savedInstanceState != null && startUrl == null) {
             webView.restoreState(savedInstanceState);
             hideSplash();
         } else {
-            webView.loadUrl(APP_URL);
+            webView.loadUrl(startUrl != null ? startUrl : APP_URL);
         }
+    }
+
+    private void configureSystemBarIcons(Window window, View root) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                // Keep status bar icons light against brand green, nav bar icons dark against ivory
+                controller.setSystemBarsAppearance(
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                );
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+    }
+
+    private void configureBackNavigation() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backInvokedCallback = this::handleBackAction;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    backInvokedCallback
+            );
+        }
+    }
+
+    private void handleBackAction() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressMs <= BACK_EXIT_INTERVAL_MS) {
+            finish();
+        } else {
+            lastBackPressMs = now;
+            Toast.makeText(this, R.string.exit_hint, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private String resolveLaunchUrl(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) {
+            return null;
+        }
+        Uri data = intent.getData();
+        if (data == null) return null;
+        String scheme = data.getScheme() == null ? "" : data.getScheme().toLowerCase();
+        String host = data.getHost() == null ? "" : data.getHost().toLowerCase();
+        if ("https".equals(scheme) && APP_HOST.equals(host)) {
+            return data.toString();
+        }
+        return null;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String target = resolveLaunchUrl(intent);
+        if (target != null && webView != null) {
+            offlineOverlay.setVisibility(View.GONE);
+            webView.setVisibility(View.VISIBLE);
+            webView.loadUrl(target);
+        }
+    }
+
+    private boolean isNetworkAvailable() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return true;
+        Network active = cm.getActiveNetwork();
+        if (active == null) return false;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+        return caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -142,6 +255,7 @@ public class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUserAgentString(s.getUserAgentString() + USER_AGENT_SUFFIX);
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -159,8 +273,7 @@ public class MainActivity extends Activity {
                     if (host.equals(APP_HOST) || host.endsWith(".cloud.run")) {
                         return false;
                     }
-                    // Open external domains & OAuth sign-in in system browser
-                    openExternal(uri);
+                    openInCustomTabOrBrowser(uri);
                     return true;
                 }
 
@@ -206,23 +319,20 @@ public class MainActivity extends Activity {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 progressBar.setProgress(newProgress);
-                if (newProgress >= 100) {
-                    progressBar.setVisibility(View.GONE);
-                } else {
-                    progressBar.setVisibility(View.VISIBLE);
-                }
+                progressBar.setVisibility(newProgress >= 100 ? View.GONE : View.VISIBLE);
             }
 
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                // Open popup windows (e.g. Google Sign-In) cleanly in external browser
+                // Open external tabs/popups cleanly in Chrome Custom Tab / system browser
                 WebView temp = new WebView(MainActivity.this);
                 temp.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
                         if (req.getUrl() != null) {
-                            openExternal(req.getUrl());
+                            openInCustomTabOrBrowser(req.getUrl());
                         }
+                        v.destroy();
                         return true;
                     }
                 });
@@ -244,9 +354,17 @@ public class MainActivity extends Activity {
                     startActivityForResult(intent, FILE_CHOOSER_REQUEST);
                     return true;
                 } catch (ActivityNotFoundException e) {
-                    filePathCallback = null;
-                    Toast.makeText(MainActivity.this, "No file picker found on device.", Toast.LENGTH_SHORT).show();
-                    return false;
+                    try {
+                        Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                        fallback.setType("image/*");
+                        fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                        startActivityForResult(Intent.createChooser(fallback, "Choose Photo"), FILE_CHOOSER_REQUEST);
+                        return true;
+                    } catch (ActivityNotFoundException ignored) {
+                        filePathCallback = null;
+                        Toast.makeText(MainActivity.this, "No file picker found on device.", Toast.LENGTH_SHORT).show();
+                        return false;
+                    }
                 }
             }
         });
@@ -329,16 +447,21 @@ public class MainActivity extends Activity {
 
         Button retryBtn = createPillButton(getString(R.string.retry), getColor(R.color.brand_green), Color.WHITE);
         retryBtn.setOnClickListener(v -> {
+            if (!isNetworkAvailable()) {
+                Toast.makeText(this, R.string.still_offline, Toast.LENGTH_SHORT).show();
+                return;
+            }
             offlineOverlay.setVisibility(View.GONE);
             webView.setVisibility(View.VISIBLE);
-            webView.loadUrl(APP_URL);
+            String current = webView.getUrl();
+            webView.loadUrl(current != null && current.startsWith("https://") ? current : APP_URL);
         });
-        layout.addView(retryBtn, new LinearLayout.LayoutParams(dp(180), dp(46)));
+        layout.addView(retryBtn, new LinearLayout.LayoutParams(dp(200), dp(46)));
 
         Button browserBtn = createPillButton(getString(R.string.open_browser), getColor(R.color.brand_saffron), Color.WHITE);
-        LinearLayout.LayoutParams brParams = new LinearLayout.LayoutParams(dp(180), dp(44));
+        LinearLayout.LayoutParams brParams = new LinearLayout.LayoutParams(dp(200), dp(44));
         brParams.topMargin = dp(12);
-        browserBtn.setOnClickListener(v -> openExternal(Uri.parse(APP_URL)));
+        browserBtn.setOnClickListener(v -> openInCustomTabOrBrowser(Uri.parse(APP_URL)));
         layout.addView(browserBtn, brParams);
 
         return layout;
@@ -358,12 +481,28 @@ public class MainActivity extends Activity {
     }
 
     private void hideSplash() {
-        if (splashOverlay.getVisibility() == View.VISIBLE) {
+        if (splashTimeoutRunnable != null && mainHandler != null) {
+            mainHandler.removeCallbacks(splashTimeoutRunnable);
+        }
+        if (splashOverlay != null && splashOverlay.getVisibility() == View.VISIBLE) {
             splashOverlay.animate()
                     .alpha(0f)
                     .setDuration(220)
                     .withEndAction(() -> splashOverlay.setVisibility(View.GONE))
                     .start();
+        }
+    }
+
+    private void openInCustomTabOrBrowser(Uri uri) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+            Bundle extras = new Bundle();
+            extras.putBinder(EXTRA_CUSTOM_TABS_SESSION, null);
+            extras.putInt(EXTRA_CUSTOM_TABS_TOOLBAR_COLOR, getColor(R.color.brand_green));
+            intent.putExtras(extras);
+            startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            openExternal(uri);
         }
     }
 
@@ -398,12 +537,9 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    @Deprecated
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
-        }
+        handleBackAction();
     }
 
     @Override
@@ -416,6 +552,16 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (splashTimeoutRunnable != null && mainHandler != null) {
+            mainHandler.removeCallbacks(splashTimeoutRunnable);
+        }
+        if (filePathCallback != null) {
+            filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backInvokedCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback);
+        }
         if (webView != null) {
             webView.destroy();
         }

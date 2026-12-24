@@ -9,9 +9,15 @@
       content="Panun QLX is Jammu & Kashmir's own local marketplace. Buy and sell cars, bikes, mobiles, properties, walnut furniture, Pashmina, saffron, and more near you."
     />
     <meta name="theme-color" content="#0c5c4a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://panun-qlx-66787493056.asia-southeast1.run.app/" />
     <meta property="og:title" content="Panun QLX — Buy & Sell Across Jammu & Kashmir" />
-    <meta property="og:description" content="Jammu & Kashmir's own local marketplace. Buy and sell locally across all J&K districts." />
-    <meta property="og:image" content="/images/panun-qlx-icon.png" />
+    <meta property="og:description" content="Jammu & Kashmir's own local marketplace. Buy and sell locally across all 20 J&K districts." />
+    <meta property="og:image" content="https://panun-qlx-66787493056.asia-southeast1.run.app/images/panun-qlx-icon.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Panun QLX — Buy & Sell Across Jammu & Kashmir" />
+    <meta name="twitter:description" content="Jammu & Kashmir's own local marketplace across all 20 districts." />
+    <meta name="twitter:image" content="https://panun-qlx-66787493056.asia-southeast1.run.app/images/panun-qlx-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
@@ -22,7 +28,7 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=4" />
   </head>
   <body>
     <header class="site-header" id="site-header">
@@ -63,6 +69,15 @@
               <option value="Bandipora">Bandipora</option>
               <option value="Shopian">Shopian</option>
               <option value="Kulgam">Kulgam</option>
+              <option value="Udhampur">Udhampur</option>
+              <option value="Kathua">Kathua</option>
+              <option value="Samba">Samba</option>
+              <option value="Rajouri">Rajouri</option>
+              <option value="Poonch">Poonch</option>
+              <option value="Reasi">Reasi</option>
+              <option value="Doda">Doda</option>
+              <option value="Kishtwar">Kishtwar</option>
+              <option value="Ramban">Ramban</option>
             </select>
           </div>
           <span class="search-divider" aria-hidden="true"></span>
@@ -73,6 +88,7 @@
             placeholder="Find cars, Pashmina, mobiles, homes..."
             autocomplete="off"
           />
+          <button type="button" class="search-clear" id="search-clear-btn" aria-label="Clear search" hidden>&times;</button>
           <button type="submit" class="search-submit" id="search-submit-btn" aria-label="Search">
             <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2" fill="none" />
@@ -130,7 +146,7 @@
           <div class="hero-copy">
             <h1>Buy &amp; sell locally across Jammu &amp; Kashmir</h1>
             <p>
-              From verified Srinagar cars and Pampore saffron to handwoven Kani Pashmina and hillside homes — connect directly with trusted neighbors.
+              From verified Srinagar cars and Pampore saffron to handwoven Kani Pashmina and hillside homes — connect directly with trusted neighbors across all 20 districts.
             </p>
           </div>
           <div class="hero-actions">
@@ -171,6 +187,7 @@
         </div>
       </section>
 
+      <div id="active-filters" class="container active-filters" hidden></div>
       <div id="auth-fallback-banner" class="container fallback-banner" role="alert" hidden></div>
 
       <section class="container listings-section" id="listings-section" aria-live="polite">
@@ -194,6 +211,13 @@
           <button type="button" class="text-link" id="footer-post-btn">Post an Ad</button>
           <button type="button" class="text-link" id="footer-saved-btn">Saved Items</button>
           <button type="button" class="text-link" id="footer-safety-btn">Safety Tips</button>
+          <a
+            href="https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx-v1.1.0.apk"
+            class="text-link android-download-link"
+            id="android-app-link"
+            target="_blank"
+            rel="noopener noreferrer"
+          >Android App</a>
         </div>
       </div>
     </footer>
@@ -216,8 +240,11 @@
           <input type="hidden" id="edit-listing-id" value="" />
 
           <div class="field">
-            <label for="listing-title">Ad Title</label>
-            <input id="listing-title" type="text" maxlength="100" required placeholder="e.g., 2021 Hyundai i20 Sportz — Srinagar JK01" />
+            <div class="label-row">
+              <label for="listing-title">Ad Title</label>
+              <span class="char-count" id="title-char-count">0/100</span>
+            </div>
+            <input id="listing-title" type="text" minlength="4" maxlength="100" required placeholder="e.g., 2021 Hyundai i20 Sportz — Srinagar JK01" />
           </div>
 
           <div class="field-row">
@@ -239,7 +266,7 @@
           <div class="field-row">
             <div class="field">
               <label for="listing-price">Price (₹ INR)</label>
-              <input id="listing-price" type="number" min="0" max="500000000" step="1" required placeholder="15000" />
+              <input id="listing-price" type="number" min="0" max="500000000" step="1" required placeholder="15000 (0 for Free)" />
             </div>
             <div class="field field-checkbox">
               <label class="checkbox-label">
@@ -264,6 +291,15 @@
                 <option value="Bandipora">Bandipora</option>
                 <option value="Shopian">Shopian</option>
                 <option value="Kulgam">Kulgam</option>
+                <option value="Udhampur">Udhampur</option>
+                <option value="Kathua">Kathua</option>
+                <option value="Samba">Samba</option>
+                <option value="Rajouri">Rajouri</option>
+                <option value="Poonch">Poonch</option>
+                <option value="Reasi">Reasi</option>
+                <option value="Doda">Doda</option>
+                <option value="Kishtwar">Kishtwar</option>
+                <option value="Ramban">Ramban</option>
               </select>
             </div>
             <div class="field">
@@ -273,10 +309,14 @@
           </div>
 
           <div class="field">
-            <label for="listing-description">Description</label>
+            <div class="label-row">
+              <label for="listing-description">Description</label>
+              <span class="char-count" id="desc-char-count">0/2000</span>
+            </div>
             <textarea
               id="listing-description"
               rows="4"
+              minlength="10"
               maxlength="2000"
               required
               placeholder="Describe age, key specs, included accessories, or pickup location."
@@ -287,13 +327,13 @@
             <label>Item Photo</label>
             <div class="photo-input-tabs">
               <input id="listing-photo-file" type="file" accept="image/*" />
-              <span class="field-hint">Upload a photo (resized automatically) or choose a gallery thumbnail below:</span>
+              <span class="field-hint" id="photo-status-hint">Upload a photo (auto-compressed for fast loading) or pick a gallery thumbnail:</span>
             </div>
             <div class="preset-thumbs" id="preset-thumbs"></div>
             <input
               id="listing-image-url"
               type="text"
-              maxlength="350000"
+              maxlength="2048"
               placeholder="Or paste an https:// image URL"
               class="mt-sm"
             />
@@ -309,6 +349,19 @@
             <button type="submit" class="btn-primary" id="sell-submit-btn">Publish Listing</button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div class="modal-backdrop" id="delete-modal" hidden>
+      <div class="modal-dialog modal-compact" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+        <button type="button" class="modal-close" data-close-modal="delete-modal" aria-label="Close">&times;</button>
+        <h2 id="delete-modal-title">Delete Listing?</h2>
+        <p class="modal-subtitle" id="delete-modal-desc">This will permanently remove your ad from Panun QLX. This action cannot be undone.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn-secondary" data-close-modal="delete-modal">Keep Listing</button>
+          <button type="button" class="btn-danger" id="confirm-delete-btn">Delete Permanently</button>
+        </div>
       </div>
     </div>
 
@@ -331,6 +384,6 @@
 
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-    <script type="module" src="/dist/app.js"></script>
+    <script type="module" src="/dist/app.js?v=2"></script>
   </body>
 </html>

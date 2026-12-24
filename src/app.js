@@ -43,10 +43,13 @@ const PRESET_PHOTOS = [
   { url: '/images/saffron-jar.jpg', label: 'Saffron' }
 ];
 
+const IS_ANDROID_APP = /PanunQLX-Android/i.test(navigator.userAgent || '');
+
 const state = {
   user: null,
   publicListings: [],
   myListings: [],
+  savedListingsMap: new Map(),
   favoriteIds: new Set(),
   receivedInquiries: [],
   sentInquiries: [],
@@ -56,7 +59,11 @@ const state = {
   searchQuery: '',
   sortBy: 'newest',
   selectedPhotoUrl: PRESET_PHOTOS[0].url,
+  uploadedPhotoDataUrl: '',
+  pendingDeleteId: '',
   isLoading: true,
+  fetchSeq: 0,
+  searchTimer: null,
   unsubscribers: []
 };
 
@@ -65,8 +72,10 @@ const els = {
   districtSelect: document.getElementById('district-select'),
   searchForm: document.getElementById('search-form'),
   searchInput: document.getElementById('search-input'),
+  searchClearBtn: document.getElementById('search-clear-btn'),
   sortSelect: document.getElementById('sort-select'),
   resultMeta: document.getElementById('result-meta'),
+  activeFilters: document.getElementById('active-filters'),
   exploreControls: document.getElementById('explore-controls'),
   listingsSection: document.getElementById('listings-section'),
   listingsGrid: document.getElementById('listings-grid'),
@@ -91,6 +100,7 @@ const els = {
   sellSubmitBtn: document.getElementById('sell-submit-btn'),
   editListingId: document.getElementById('edit-listing-id'),
   listingTitle: document.getElementById('listing-title'),
+  titleCharCount: document.getElementById('title-char-count'),
   listingCategory: document.getElementById('listing-category'),
   listingCondition: document.getElementById('listing-condition'),
   listingPrice: document.getElementById('listing-price'),
@@ -98,14 +108,20 @@ const els = {
   listingDistrict: document.getElementById('listing-district'),
   listingLocality: document.getElementById('listing-locality'),
   listingDescription: document.getElementById('listing-description'),
+  descCharCount: document.getElementById('desc-char-count'),
   listingPhotoFile: document.getElementById('listing-photo-file'),
+  photoStatusHint: document.getElementById('photo-status-hint'),
   listingImageUrl: document.getElementById('listing-image-url'),
   presetThumbs: document.getElementById('preset-thumbs'),
   photoPreview: document.getElementById('photo-preview'),
+  deleteModal: document.getElementById('delete-modal'),
+  deleteModalDesc: document.getElementById('delete-modal-desc'),
+  confirmDeleteBtn: document.getElementById('confirm-delete-btn'),
   safetyModal: document.getElementById('safety-modal'),
   footerPostBtn: document.getElementById('footer-post-btn'),
   footerSavedBtn: document.getElementById('footer-saved-btn'),
   footerSafetyBtn: document.getElementById('footer-safety-btn'),
+  androidAppLink: document.getElementById('android-app-link'),
   toastRegion: document.getElementById('toast-region')
 };
 
@@ -118,17 +134,24 @@ function escapeHtml(value) {
     .replaceAll("'", '&#39;');
 }
 
+function isValidHttpsUrl(url) {
+  const s = String(url || '').trim();
+  if (s.length > 2048) return false;
+  return /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[^\s"'<>]*)?$/.test(s);
+}
+
 function sanitizeImageUrl(url) {
   const s = String(url || '').trim();
   if (s.startsWith('/images/') && !s.includes('..')) return s;
-  if (s.startsWith('https://')) return s;
+  if (isValidHttpsUrl(s)) return s;
   if (s.startsWith('data:image/jpeg;base64,')) return s;
   if (s.startsWith('data:image/webp;base64,')) return s;
   return PRESET_PHOTOS[0].url;
 }
 
-function formatINR(amount) {
+function formatPrice(amount) {
   const num = Number(amount) || 0;
+  if (num === 0) return 'Free';
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
@@ -168,8 +191,32 @@ function showAuthFallback(reasonText) {
   els.authFallbackBanner.hidden = false;
 }
 
+function getListingShareUrl(listingId) {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('listing', listingId);
+  return url.toString();
+}
+
+function setListingUrlParam(listingId) {
+  const url = new URL(window.location.href);
+  if (listingId) {
+    url.searchParams.set('listing', listingId);
+  } else {
+    url.searchParams.delete('listing');
+  }
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 async function ensureSignedIn() {
   if (auth.currentUser) return auth.currentUser;
+  if (IS_ANDROID_APP) {
+    showAuthFallback(
+      'Google Sign-In opens securely in your browser. Tap the link to sign in, post ads, save items, and send offers.'
+    );
+    return null;
+  }
   try {
     const user = await signInWithGoogle();
     if (user) {
@@ -187,7 +234,7 @@ async function ensureSignedIn() {
       code === 'auth/unauthorized-domain'
     ) {
       showAuthFallback(
-        'Sign-in popup could not complete inside this preview. Open the live page in a full browser tab to continue with Google Sign-In.'
+        'Sign-in popup could not complete inside this view. Open the live page in a full browser tab to continue with Google Sign-In.'
       );
     } else {
       showToast('Sign-in failed. Please try again.', true);
@@ -207,6 +254,28 @@ function clearUserListeners() {
   state.unsubscribers = [];
 }
 
+async function hydrateSavedListings() {
+  const ids = Array.from(state.favoriteIds);
+  if (ids.length === 0) {
+    state.savedListingsMap = new Map();
+    if (state.activeView === 'saved') renderCurrentView();
+    return;
+  }
+  try {
+    const resp = await fetch(`/api/listings?ids=${encodeURIComponent(ids.join(','))}`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const nextMap = new Map();
+    for (const item of Array.isArray(data.items) ? data.items : []) {
+      nextMap.set(item.id, item);
+    }
+    state.savedListingsMap = nextMap;
+    if (state.activeView === 'saved') renderCurrentView();
+  } catch {
+    // Keep existing cached map if offline
+  }
+}
+
 function attachUserListeners(user) {
   clearUserListeners();
 
@@ -219,7 +288,13 @@ function attachUserListeners(user) {
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       renderCurrentView();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'listings')
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'listings');
+      } catch {
+        showToast('Could not sync your listings.', true);
+      }
+    }
   );
 
   const favQuery = query(collection(db, 'favorites'), where('ownerId', '==', user.uid));
@@ -228,9 +303,16 @@ function attachUserListeners(user) {
     (snap) => {
       state.favoriteIds = new Set(snap.docs.map((d) => d.data().listingId).filter(Boolean));
       updateCounters();
+      hydrateSavedListings();
       renderCurrentView();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'favorites')
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'favorites');
+      } catch {
+        showToast('Could not sync saved items.', true);
+      }
+    }
   );
 
   const receivedQuery = query(collection(db, 'inquiries'), where('sellerId', '==', user.uid));
@@ -243,7 +325,13 @@ function attachUserListeners(user) {
       updateCounters();
       if (state.activeView === 'inbox') renderInbox();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'inquiries')
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'inquiries');
+      } catch {
+        showToast('Could not sync received offers.', true);
+      }
+    }
   );
 
   const sentQuery = query(collection(db, 'inquiries'), where('buyerId', '==', user.uid));
@@ -255,7 +343,13 @@ function attachUserListeners(user) {
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
       if (state.activeView === 'inbox') renderInbox();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'inquiries')
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'inquiries');
+      } catch {
+        showToast('Could not sync sent offers.', true);
+      }
+    }
   );
 
   state.unsubscribers.push(unsubMyListings, unsubFavs, unsubReceived, unsubSent);
@@ -282,8 +376,64 @@ function updateAuthButton() {
   }
 }
 
+function updateCharCounts() {
+  els.titleCharCount.textContent = `${els.listingTitle.value.length}/100`;
+  els.descCharCount.textContent = `${els.listingDescription.value.length}/2000`;
+}
+
+function syncSearchClearButton() {
+  els.searchClearBtn.hidden = els.searchInput.value.length === 0;
+}
+
+function renderActiveFilters() {
+  if (state.activeView !== 'explore') {
+    els.activeFilters.hidden = true;
+    els.activeFilters.innerHTML = '';
+    return;
+  }
+
+  const pills = [];
+  if (state.searchQuery.trim()) {
+    pills.push(
+      `<span class="filter-pill">Search: &ldquo;${escapeHtml(state.searchQuery.trim())}&rdquo; <button type="button" data-clear-filter="q" aria-label="Remove search filter">&times;</button></span>`
+    );
+  }
+  if (state.selectedCategory !== 'All') {
+    pills.push(
+      `<span class="filter-pill">${escapeHtml(state.selectedCategory)} <button type="button" data-clear-filter="category" aria-label="Remove category filter">&times;</button></span>`
+    );
+  }
+  if (state.selectedDistrict !== 'All J&K') {
+    pills.push(
+      `<span class="filter-pill">${escapeHtml(state.selectedDistrict)} <button type="button" data-clear-filter="district" aria-label="Remove district filter">&times;</button></span>`
+    );
+  }
+
+  if (pills.length === 0) {
+    els.activeFilters.hidden = true;
+    els.activeFilters.innerHTML = '';
+    return;
+  }
+
+  els.activeFilters.hidden = false;
+  els.activeFilters.innerHTML = `${pills.join('')}<button type="button" class="filter-clear-all" data-clear-filter="all">Clear all</button>`;
+}
+
+function resetAllFilters() {
+  state.selectedCategory = 'All';
+  state.selectedDistrict = 'All J&K';
+  state.searchQuery = '';
+  els.districtSelect.value = 'All J&K';
+  els.searchInput.value = '';
+  syncSearchClearButton();
+  renderCategories();
+  fetchPublicListings();
+}
+
 async function fetchPublicListings() {
+  const seq = ++state.fetchSeq;
   state.isLoading = true;
+  renderActiveFilters();
   renderSkeleton();
   try {
     const params = new URLSearchParams();
@@ -295,13 +445,17 @@ async function fetchPublicListings() {
     const resp = await fetch(`/api/listings?${params.toString()}`);
     if (!resp.ok) throw new Error('Unable to load listings');
     const data = await resp.json();
+    if (seq !== state.fetchSeq) return;
     state.publicListings = Array.isArray(data.items) ? data.items : [];
   } catch (err) {
+    if (seq !== state.fetchSeq) return;
     console.error(err);
-    showToast('Could not refresh listings right now.', true);
+    showToast('Could not refresh listings right now. Check your connection.', true);
   } finally {
-    state.isLoading = false;
-    renderCurrentView();
+    if (seq === state.fetchSeq) {
+      state.isLoading = false;
+      renderCurrentView();
+    }
   }
 }
 
@@ -346,6 +500,7 @@ function renderSkeleton() {
 
 function getAllKnownListings() {
   const byId = new Map();
+  for (const [id, item] of state.savedListingsMap.entries()) byId.set(id, item);
   for (const item of state.publicListings) byId.set(item.id, item);
   for (const item of state.myListings) byId.set(item.id, item);
   return Array.from(byId.values());
@@ -358,7 +513,9 @@ function createListingCardHtml(item, showOwnerControls = false) {
       ? '<span class="card-badge badge-sold">Sold</span>'
       : item.isFeatured
         ? '<span class="card-badge badge-featured">Featured</span>'
-        : '';
+        : Number(item.price) === 0
+          ? '<span class="card-badge badge-free">Free</span>'
+          : '';
 
   const ownerActionsHtml = showOwnerControls
     ? `
@@ -397,8 +554,8 @@ function createListingCardHtml(item, showOwnerControls = false) {
       </div>
       <div class="card-body">
         <div class="card-price-row">
-          <span class="card-price">${escapeHtml(formatINR(item.price))}</span>
-          ${item.negotiable ? '<span class="card-neg">Negotiable</span>' : ''}
+          <span class="card-price">${escapeHtml(formatPrice(item.price))}</span>
+          ${item.negotiable && Number(item.price) > 0 ? '<span class="card-neg">Negotiable</span>' : ''}
         </div>
         <h3 class="card-title">${escapeHtml(item.title)}</h3>
         <span class="card-condition">${escapeHtml(item.category)} · ${escapeHtml(item.condition)}</span>
@@ -419,6 +576,8 @@ function renderCurrentView() {
     btn.setAttribute('aria-selected', String(active));
   });
 
+  renderActiveFilters();
+
   if (state.activeView === 'inbox') {
     els.listingsSection.hidden = true;
     els.exploreControls.hidden = true;
@@ -433,12 +592,20 @@ function renderCurrentView() {
 
   let list = [];
   let showOwnerControls = false;
+  let missingSavedIds = [];
 
   if (state.activeView === 'explore') {
     list = state.publicListings;
     els.resultMeta.textContent = `${list.length} ${list.length === 1 ? 'ad' : 'ads'} in ${state.selectedDistrict}`;
   } else if (state.activeView === 'saved') {
-    list = getAllKnownListings().filter((item) => state.favoriteIds.has(item.id));
+    const knownMap = new Map(getAllKnownListings().map((i) => [i.id, i]));
+    for (const id of state.favoriteIds) {
+      if (knownMap.has(id)) {
+        list.push(knownMap.get(id));
+      } else {
+        missingSavedIds.push(id);
+      }
+    }
   } else if (state.activeView === 'my-ads') {
     list = state.myListings;
     showOwnerControls = true;
@@ -455,32 +622,33 @@ function renderCurrentView() {
     if (state.activeView === 'explore') {
       els.emptyState.innerHTML = `
         <h3>No matching ads found</h3>
-        <p>Try clearing your search filter or exploring all Jammu &amp; Kashmir districts.</p>
+        <p>Try clearing your search filter or exploring all 20 Jammu &amp; Kashmir districts.</p>
         <button type="button" class="btn-primary" id="reset-filters-btn">Show all listings</button>
       `;
-      document.getElementById('reset-filters-btn')?.addEventListener('click', () => {
-        state.selectedCategory = 'All';
-        state.selectedDistrict = 'All J&K';
-        state.searchQuery = '';
-        els.districtSelect.value = 'All J&K';
-        els.searchInput.value = '';
-        renderCategories();
-        fetchPublicListings();
-      });
+      document.getElementById('reset-filters-btn')?.addEventListener('click', resetAllFilters);
     } else if (state.activeView === 'saved') {
-      els.emptyState.innerHTML = state.user
-        ? `
-          <h3>No saved items yet</h3>
-          <p>Tap the heart icon on any listing to keep track of deals you love.</p>
-          <button type="button" class="btn-primary" id="go-explore-btn">Browse Listings</button>
-        `
-        : `
-          <h3>Sign in to view your saved items</h3>
-          <p>Keep favorite cars, phones, crafts, and properties synced across your devices.</p>
-          <button type="button" class="btn-primary" id="empty-signin-btn">Sign in with Google</button>
+      if (state.user && missingSavedIds.length > 0) {
+        els.emptyState.innerHTML = `
+          <h3>Your saved items were removed</h3>
+          <p>${missingSavedIds.length} saved ${missingSavedIds.length === 1 ? 'listing is' : 'listings are'} no longer available.</p>
+          <button type="button" class="btn-secondary" id="clear-stale-favs-btn">Clean up saved items</button>
         `;
-      document.getElementById('go-explore-btn')?.addEventListener('click', () => switchView('explore'));
-      document.getElementById('empty-signin-btn')?.addEventListener('click', ensureSignedIn);
+        document.getElementById('clear-stale-favs-btn')?.addEventListener('click', () => removeStaleFavorites(missingSavedIds));
+      } else {
+        els.emptyState.innerHTML = state.user
+          ? `
+            <h3>No saved items yet</h3>
+            <p>Tap the heart icon on any listing to keep track of deals you love.</p>
+            <button type="button" class="btn-primary" id="go-explore-btn">Browse Listings</button>
+          `
+          : `
+            <h3>Sign in to view your saved items</h3>
+            <p>Keep favorite cars, phones, crafts, and properties synced across your devices.</p>
+            <button type="button" class="btn-primary" id="empty-signin-btn">Sign in with Google</button>
+          `;
+        document.getElementById('go-explore-btn')?.addEventListener('click', () => switchView('explore'));
+        document.getElementById('empty-signin-btn')?.addEventListener('click', ensureSignedIn);
+      }
     } else {
       els.emptyState.innerHTML = state.user
         ? `
@@ -503,6 +671,17 @@ function renderCurrentView() {
   els.listingsGrid.innerHTML = list.map((item) => createListingCardHtml(item, showOwnerControls)).join('');
 }
 
+async function removeStaleFavorites(ids) {
+  const user = auth.currentUser;
+  if (!user) return;
+  try {
+    await Promise.all(ids.map((id) => deleteDoc(doc(db, 'favorites', `${user.uid}_${id}`))));
+    showToast('Removed unavailable items from Saved.');
+  } catch {
+    showToast('Could not clean up saved items.', true);
+  }
+}
+
 function renderInbox() {
   if (!state.user) {
     els.inboxSection.innerHTML = `
@@ -518,49 +697,61 @@ function renderInbox() {
 
   const receivedHtml = state.receivedInquiries.length
     ? state.receivedInquiries
-        .map(
-          (inq) => `
+        .map((inq) => {
+          const isClosed = inq.status === 'closed';
+          const safeStatus = ['open', 'replied', 'closed'].includes(inq.status) ? inq.status : 'open';
+          return `
           <div class="inquiry-card">
             <div class="inquiry-head">
               <strong>${escapeHtml(inq.listingTitle)}</strong>
-              <span class="inquiry-status">${escapeHtml(inq.status)}</span>
+              <span class="inquiry-status status-${safeStatus}">${escapeHtml(safeStatus)}</span>
             </div>
             <div class="inquiry-meta">
               From ${escapeHtml(inq.buyerName)}${
-                inq.offerPrice > 0 ? ` · Offer: <strong>${escapeHtml(formatINR(inq.offerPrice))}</strong>` : ''
+                inq.offerPrice > 0 ? ` · Offer: <strong>${escapeHtml(formatPrice(inq.offerPrice))}</strong>` : ''
               } · ${escapeHtml(formatRelativeDate(inq.createdAt))}
             </div>
             <p class="inquiry-msg">${escapeHtml(inq.message)}</p>
             ${inq.sellerReply ? `<div class="inquiry-reply"><strong>Your reply:</strong> ${escapeHtml(inq.sellerReply)}</div>` : ''}
-            <form class="reply-form" data-reply-id="${escapeHtml(inq.id)}">
-              <input type="text" maxlength="1000" placeholder="${inq.sellerReply ? 'Update your reply...' : 'Reply to buyer...'}" required />
-              <button type="submit" class="btn-primary">Send</button>
-            </form>
+            ${
+              isClosed
+                ? '<p class="field-hint">This inquiry is closed.</p>'
+                : `
+                <form class="reply-form" data-reply-id="${escapeHtml(inq.id)}">
+                  <input type="text" maxlength="1000" placeholder="${inq.sellerReply ? 'Update your reply...' : 'Reply to buyer...'}" required />
+                  <button type="submit" class="btn-primary">Send</button>
+                </form>
+                <div class="inquiry-actions">
+                  <button type="button" class="btn-link-subtle" data-close-inquiry="${escapeHtml(inq.id)}">Close inquiry</button>
+                </div>
+              `
+            }
           </div>
-        `
-        )
+        `;
+        })
         .join('')
     : '<p class="field-hint">No buyer inquiries received yet.</p>';
 
   const sentHtml = state.sentInquiries.length
     ? state.sentInquiries
-        .map(
-          (inq) => `
+        .map((inq) => {
+          const safeStatus = ['open', 'replied', 'closed'].includes(inq.status) ? inq.status : 'open';
+          return `
           <div class="inquiry-card">
             <div class="inquiry-head">
               <strong>${escapeHtml(inq.listingTitle)}</strong>
-              <span class="inquiry-status">${escapeHtml(inq.status)}</span>
+              <span class="inquiry-status status-${safeStatus}">${escapeHtml(safeStatus)}</span>
             </div>
             <div class="inquiry-meta">
               To ${escapeHtml(inq.sellerName)}${
-                inq.offerPrice > 0 ? ` · Your offer: <strong>${escapeHtml(formatINR(inq.offerPrice))}</strong>` : ''
+                inq.offerPrice > 0 ? ` · Your offer: <strong>${escapeHtml(formatPrice(inq.offerPrice))}</strong>` : ''
               } · ${escapeHtml(formatRelativeDate(inq.createdAt))}
             </div>
             <p class="inquiry-msg">${escapeHtml(inq.message)}</p>
             ${inq.sellerReply ? `<div class="inquiry-reply"><strong>Seller reply:</strong> ${escapeHtml(inq.sellerReply)}</div>` : ''}
           </div>
-        `
-        )
+        `;
+        })
         .join('')
     : '<p class="field-hint">You haven’t sent any offers or messages yet.</p>';
 
@@ -582,8 +773,10 @@ function renderInbox() {
       e.preventDefault();
       const id = form.dataset.replyId;
       const input = form.querySelector('input');
+      const submitBtn = form.querySelector('button[type="submit"]');
       const reply = input.value.trim();
       if (!reply) return;
+      submitBtn.disabled = true;
       try {
         await updateDoc(doc(db, 'inquiries', id), {
           sellerReply: reply,
@@ -595,8 +788,32 @@ function renderInbox() {
         try {
           handleFirestoreError(err, OperationType.UPDATE, `inquiries/${id}`);
         } catch {
-          showToast('Could not send reply.', true);
+          showToast('Could not send reply. Please try again.', true);
         }
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  });
+
+  els.inboxSection.querySelectorAll('[data-close-inquiry]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.closeInquiry;
+      btn.disabled = true;
+      try {
+        await updateDoc(doc(db, 'inquiries', id), {
+          status: 'closed',
+          updatedAt: new Date().toISOString()
+        });
+        showToast('Inquiry closed.');
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.UPDATE, `inquiries/${id}`);
+        } catch {
+          showToast('Could not close inquiry.', true);
+        }
+      } finally {
+        btn.disabled = false;
       }
     });
   });
@@ -609,14 +826,62 @@ function openModal(modalEl) {
 
 function closeModal(modalEl) {
   modalEl.hidden = true;
-  document.body.style.overflow = '';
+  if (modalEl === els.detailModal) {
+    setListingUrlParam('');
+  }
+  const anyOpen = Array.from(document.querySelectorAll('.modal-backdrop')).some((m) => !m.hidden);
+  if (!anyOpen) {
+    document.body.style.overflow = '';
+  }
 }
 
-function openDetailModal(listingId) {
-  const item = getAllKnownListings().find((x) => x.id === listingId);
-  if (!item) return;
+async function shareListing(item) {
+  const url = getListingShareUrl(item.id);
+  const shareText = `${item.title} — ${formatPrice(item.price)} (${item.district}) on Panun QLX`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: item.title, text: shareText, url });
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast('Listing link copied!');
+  } catch {
+    showToast(url);
+  }
+}
+
+async function openDetailModalById(listingId) {
+  let item = getAllKnownListings().find((x) => x.id === listingId);
+  if (!item) {
+    try {
+      const resp = await fetch(`/api/listings/${encodeURIComponent(listingId)}`);
+      if (resp.ok) {
+        const data = await resp.json();
+        item = data.item;
+        if (item) state.savedListingsMap.set(item.id, item);
+      }
+    } catch {
+      // Ignore network errors
+    }
+  }
+  if (!item) {
+    setListingUrlParam('');
+    showToast('That listing is no longer available.', true);
+    return;
+  }
+  openDetailModal(item);
+}
+
+function openDetailModal(item) {
   const isOwner = state.user && item.ownerId === state.user.uid;
   const isSaved = state.favoriteIds.has(item.id);
+  const isSold = item.status === 'sold';
+
+  setListingUrlParam(item.id);
 
   els.detailModalBody.innerHTML = `
     <div class="detail-layout">
@@ -627,9 +892,9 @@ function openDetailModal(listingId) {
         <div class="detail-tags">
           <span class="detail-tag">${escapeHtml(item.category)}</span>
           <span class="detail-tag">${escapeHtml(item.condition)}</span>
-          <span class="detail-tag">${escapeHtml(item.status === 'sold' ? 'Sold' : 'Available')}</span>
+          <span class="detail-tag">${escapeHtml(isSold ? 'Sold' : 'Available')}</span>
         </div>
-        <div class="detail-price">${escapeHtml(formatINR(item.price))}</div>
+        <div class="detail-price">${escapeHtml(formatPrice(item.price))}</div>
         <h2 class="detail-title" id="detail-title">${escapeHtml(item.title)}</h2>
         <p class="detail-desc">${escapeHtml(item.description)}</p>
         <div class="detail-seller-box">
@@ -637,7 +902,10 @@ function openDetailModal(listingId) {
             <strong>${escapeHtml(item.sellerName)}</strong>
             <span>${escapeHtml(item.locality ? `${item.locality}, ${item.district}` : item.district)} · Posted ${escapeHtml(formatRelativeDate(item.createdAt))}</span>
           </div>
-          <button type="button" class="btn-secondary" id="detail-fav-btn">${isSaved ? 'Saved' : 'Save Ad'}</button>
+          <div class="detail-action-row">
+            <button type="button" class="btn-share" id="detail-share-btn" aria-label="Share listing">Share</button>
+            ${!isSold || isOwner || isSaved ? `<button type="button" class="btn-secondary" id="detail-fav-btn">${isSaved ? 'Saved' : 'Save'}</button>` : ''}
+          </div>
         </div>
 
         ${
@@ -648,28 +916,42 @@ function openDetailModal(listingId) {
               <button type="button" class="btn-primary" id="detail-edit-btn">Edit This Listing</button>
             </div>
           `
-            : `
-            <form class="offer-form" id="inquiry-form">
-              <div class="field">
-                <label for="offer-price">Your Offer (₹ optional)</label>
-                <input id="offer-price" type="number" min="0" max="500000000" placeholder="${escapeHtml(String(item.price))}" />
+            : isSold
+              ? `
+              <div class="offer-form">
+                <div class="sold-notice">This item has been marked as sold and is no longer accepting offers.</div>
               </div>
-              <div class="field">
-                <label for="offer-message">Message Seller</label>
-                <textarea id="offer-message" rows="3" maxlength="1000" required placeholder="Hi, is this still available? When can I inspect it?"></textarea>
-              </div>
-              <button type="submit" class="btn-primary" id="inquiry-submit-btn">Send Offer / Message</button>
-            </form>
-          `
+            `
+              : `
+              <form class="offer-form" id="inquiry-form">
+                <div class="field">
+                  <label for="offer-price">Your Offer (₹ optional)</label>
+                  <input id="offer-price" type="number" min="0" max="500000000" placeholder="${escapeHtml(String(item.price))}" />
+                </div>
+                <div class="field">
+                  <label for="offer-message">Message Seller</label>
+                  <textarea id="offer-message" rows="3" maxlength="1000" required placeholder="Hi, is this still available? When can I inspect it?"></textarea>
+                </div>
+                <button type="submit" class="btn-primary" id="inquiry-submit-btn">Send Offer / Message</button>
+              </form>
+            `
         }
       </div>
     </div>
   `;
 
+  document.getElementById('detail-share-btn')?.addEventListener('click', () => shareListing(item));
+
   document.getElementById('detail-fav-btn')?.addEventListener('click', async () => {
     await toggleFavorite(item.id);
     const btn = document.getElementById('detail-fav-btn');
-    if (btn) btn.textContent = state.favoriteIds.has(item.id) ? 'Saved' : 'Save Ad';
+    if (!btn) return;
+    const savedNow = state.favoriteIds.has(item.id);
+    if (isSold && !isOwner && !savedNow) {
+      btn.remove();
+      return;
+    }
+    btn.textContent = savedNow ? 'Saved' : 'Save';
   });
 
   document.getElementById('detail-edit-btn')?.addEventListener('click', () => {
@@ -681,6 +963,10 @@ function openDetailModal(listingId) {
     e.preventDefault();
     const user = await ensureSignedIn();
     if (!user) return;
+    if (user.uid === item.ownerId) {
+      showToast('You cannot send an offer on your own listing.', true);
+      return;
+    }
     const offerPriceVal = Number(document.getElementById('offer-price').value || 0);
     const message = document.getElementById('offer-message').value.trim();
     if (!message) return;
@@ -723,6 +1009,8 @@ function openSellModal(existingItem = null) {
   els.sellFormError.hidden = true;
   els.sellForm.reset();
   els.listingPhotoFile.value = '';
+  state.uploadedPhotoDataUrl = '';
+  els.photoStatusHint.textContent = 'Upload a photo (auto-compressed for fast loading) or pick a gallery thumbnail:';
 
   if (existingItem) {
     els.sellModalTitle.textContent = 'Edit Listing';
@@ -736,8 +1024,17 @@ function openSellModal(existingItem = null) {
     els.listingDistrict.value = existingItem.district || 'Srinagar';
     els.listingLocality.value = existingItem.locality || '';
     els.listingDescription.value = existingItem.description || '';
-    state.selectedPhotoUrl = sanitizeImageUrl(existingItem.imageUrl);
-    els.listingImageUrl.value = state.selectedPhotoUrl.startsWith('/images/') ? '' : state.selectedPhotoUrl;
+    const existingUrl = sanitizeImageUrl(existingItem.imageUrl);
+    state.selectedPhotoUrl = existingUrl;
+    if (existingUrl.startsWith('data:image/')) {
+      state.uploadedPhotoDataUrl = existingUrl;
+      els.listingImageUrl.value = '';
+      els.photoStatusHint.textContent = 'Current uploaded photo kept — upload a new one or pick a thumbnail to replace it.';
+    } else if (existingUrl.startsWith('/images/')) {
+      els.listingImageUrl.value = '';
+    } else {
+      els.listingImageUrl.value = existingUrl;
+    }
   } else {
     els.sellModalTitle.textContent = 'Post a Listing';
     els.sellSubmitBtn.textContent = 'Publish Listing';
@@ -747,32 +1044,52 @@ function openSellModal(existingItem = null) {
     els.listingImageUrl.value = '';
   }
 
+  updateCharCounts();
   els.photoPreview.src = state.selectedPhotoUrl;
   renderPresetThumbs();
   openModal(els.sellModal);
 }
 
+function openDeleteModal(item) {
+  state.pendingDeleteId = item.id;
+  els.deleteModalDesc.textContent = `Permanently delete "${item.title}"? This action cannot be undone.`;
+  openModal(els.deleteModal);
+}
+
 async function compressImageToDataUrl(file) {
-  return new Promise((resolve, reject) => {
+  const dataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 860;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.76));
-      };
-      img.onerror = reject;
-      img.src = reader.result;
-    };
+    reader.onload = () => resolve(reader.result);
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+
+  const img = await new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = dataUrl;
+  });
+
+  const attempts = [
+    { maxW: 860, quality: 0.78 },
+    { maxW: 720, quality: 0.65 },
+    { maxW: 580, quality: 0.52 },
+    { maxW: 460, quality: 0.42 }
+  ];
+
+  for (const { maxW, quality } of attempts) {
+    const scale = img.width > maxW ? maxW / img.width : 1;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const out = canvas.toDataURL('image/jpeg', quality);
+    if (out.length <= 340000) return out;
+  }
+
+  throw new Error('Image too large after compression');
 }
 
 async function toggleFavorite(listingId) {
@@ -809,14 +1126,8 @@ function switchView(view) {
 function wireEvents() {
   els.brandHomeLink.addEventListener('click', (e) => {
     e.preventDefault();
-    state.selectedCategory = 'All';
-    state.selectedDistrict = 'All J&K';
-    state.searchQuery = '';
-    els.districtSelect.value = 'All J&K';
-    els.searchInput.value = '';
-    renderCategories();
-    switchView('explore');
-    fetchPublicListings();
+    state.activeView = 'explore';
+    resetAllFilters();
   });
 
   els.categoryChips.addEventListener('click', (e) => {
@@ -825,6 +1136,28 @@ function wireEvents() {
     state.selectedCategory = btn.dataset.category;
     renderCategories();
     state.activeView = 'explore';
+    fetchPublicListings();
+  });
+
+  els.activeFilters.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-clear-filter]');
+    if (!btn) return;
+    const target = btn.dataset.clearFilter;
+    if (target === 'all') {
+      resetAllFilters();
+      return;
+    }
+    if (target === 'q') {
+      state.searchQuery = '';
+      els.searchInput.value = '';
+      syncSearchClearButton();
+    } else if (target === 'category') {
+      state.selectedCategory = 'All';
+      renderCategories();
+    } else if (target === 'district') {
+      state.selectedDistrict = 'All J&K';
+      els.districtSelect.value = 'All J&K';
+    }
     fetchPublicListings();
   });
 
@@ -839,8 +1172,32 @@ function wireEvents() {
     fetchPublicListings();
   });
 
+  els.searchInput.addEventListener('input', () => {
+    syncSearchClearButton();
+    window.clearTimeout(state.searchTimer);
+    state.searchTimer = window.setTimeout(() => {
+      const nextQ = els.searchInput.value.trim();
+      if (nextQ !== state.searchQuery) {
+        state.searchQuery = nextQ;
+        state.activeView = 'explore';
+        fetchPublicListings();
+      }
+    }, 320);
+  });
+
+  els.searchClearBtn.addEventListener('click', () => {
+    window.clearTimeout(state.searchTimer);
+    els.searchInput.value = '';
+    syncSearchClearButton();
+    state.searchQuery = '';
+    state.activeView = 'explore';
+    fetchPublicListings();
+    els.searchInput.focus();
+  });
+
   els.searchForm.addEventListener('submit', (e) => {
     e.preventDefault();
+    window.clearTimeout(state.searchTimer);
     state.searchQuery = els.searchInput.value.trim();
     state.activeView = 'explore';
     fetchPublicListings();
@@ -885,6 +1242,7 @@ function wireEvents() {
         const item = state.myListings.find((x) => x.id === id);
         if (!item) return;
         const nextStatus = item.status === 'sold' ? 'active' : 'sold';
+        actionBtn.disabled = true;
         try {
           await updateDoc(doc(db, 'listings', id), {
             status: nextStatus,
@@ -894,36 +1252,78 @@ function wireEvents() {
           showToast(nextStatus === 'sold' ? 'Listing marked as sold.' : 'Listing is live again.');
           fetchPublicListings();
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `listings/${id}`);
+          try {
+            handleFirestoreError(err, OperationType.UPDATE, `listings/${id}`);
+          } catch {
+            showToast('Could not update listing status. Please try again.', true);
+          }
+        } finally {
+          actionBtn.disabled = false;
         }
       } else if (action === 'delete') {
-        try {
-          await deleteDoc(doc(db, 'listings', id));
-          showToast('Listing deleted.');
-          fetchPublicListings();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `listings/${id}`);
-        }
+        const item = state.myListings.find((x) => x.id === id);
+        if (item) openDeleteModal(item);
       }
       return;
     }
 
     const card = e.target.closest('.listing-card');
-    if (card) openDetailModal(card.dataset.listingId);
+    if (card) {
+      openDetailModalById(card.dataset.listingId);
+    }
+  });
+
+  els.confirmDeleteBtn.addEventListener('click', async () => {
+    const id = state.pendingDeleteId;
+    if (!id) return;
+    els.confirmDeleteBtn.disabled = true;
+    try {
+      await deleteDoc(doc(db, 'listings', id));
+      state.pendingDeleteId = '';
+      closeModal(els.deleteModal);
+      showToast('Listing deleted.');
+      fetchPublicListings();
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.DELETE, `listings/${id}`);
+      } catch {
+        showToast('Could not delete listing. Please try again.', true);
+      }
+    } finally {
+      els.confirmDeleteBtn.disabled = false;
+    }
+  });
+
+  els.listingTitle.addEventListener('input', updateCharCounts);
+  els.listingDescription.addEventListener('input', updateCharCounts);
+
+  els.photoPreview.addEventListener('error', () => {
+    if (els.photoPreview.src !== new URL(PRESET_PHOTOS[0].url, window.location.origin).href) {
+      els.photoPreview.src = PRESET_PHOTOS[0].url;
+      showToast('Could not load that image URL — showing default preview.', true);
+    }
   });
 
   els.presetThumbs.addEventListener('click', (e) => {
     const btn = e.target.closest('.preset-thumb');
     if (!btn) return;
     state.selectedPhotoUrl = btn.dataset.presetUrl;
+    state.uploadedPhotoDataUrl = '';
+    els.listingPhotoFile.value = '';
     els.listingImageUrl.value = '';
+    els.photoStatusHint.textContent = 'Upload a photo (auto-compressed for fast loading) or pick a gallery thumbnail:';
     els.photoPreview.src = state.selectedPhotoUrl;
     renderPresetThumbs();
   });
 
   els.listingImageUrl.addEventListener('input', () => {
     const val = els.listingImageUrl.value.trim();
-    if (val.startsWith('https://')) {
+    if (!val) {
+      const fallback = state.uploadedPhotoDataUrl || state.selectedPhotoUrl || PRESET_PHOTOS[0].url;
+      els.photoPreview.src = sanitizeImageUrl(fallback);
+      return;
+    }
+    if (isValidHttpsUrl(val)) {
       state.selectedPhotoUrl = val;
       els.photoPreview.src = val;
     }
@@ -932,18 +1332,18 @@ function wireEvents() {
   els.listingPhotoFile.addEventListener('change', async () => {
     const file = els.listingPhotoFile.files?.[0];
     if (!file) return;
+    els.photoStatusHint.textContent = 'Compressing photo...';
     try {
       const dataUrl = await compressImageToDataUrl(file);
-      if (dataUrl.length > 340000) {
-        showToast('Photo is too large. Please pick a smaller image.', true);
-        return;
-      }
+      state.uploadedPhotoDataUrl = dataUrl;
       state.selectedPhotoUrl = dataUrl;
       els.listingImageUrl.value = '';
       els.photoPreview.src = dataUrl;
+      els.photoStatusHint.textContent = `Photo ready (${Math.round(dataUrl.length / 1024)} KB).`;
       renderPresetThumbs();
     } catch {
-      showToast('Could not read that image file.', true);
+      els.photoStatusHint.textContent = 'Could not compress that photo. Try a smaller image or pick a thumbnail.';
+      showToast('Could not process that photo. Please try a smaller image.', true);
     }
   });
 
@@ -964,10 +1364,17 @@ function wireEvents() {
     const locality = els.listingLocality.value.trim();
     const description = els.listingDescription.value.trim();
     const manualUrl = els.listingImageUrl.value.trim();
-    const imageUrl = sanitizeImageUrl(manualUrl || state.selectedPhotoUrl);
+
+    if (manualUrl && !isValidHttpsUrl(manualUrl)) {
+      els.sellFormError.textContent = 'Image URL must start with https:// (or leave blank to use the selected thumbnail/upload).';
+      els.sellFormError.hidden = false;
+      return;
+    }
+
+    const imageUrl = sanitizeImageUrl(manualUrl || state.uploadedPhotoDataUrl || state.selectedPhotoUrl);
 
     if (title.length < 4 || !Number.isFinite(price) || price < 0 || !locality || description.length < 10) {
-      els.sellFormError.textContent = 'Please enter a descriptive title, valid price, locality, and description (10+ characters).';
+      els.sellFormError.textContent = 'Please enter a descriptive title (4+ chars), valid price, locality, and description (10+ characters).';
       els.sellFormError.hidden = false;
       return;
     }
@@ -1048,19 +1455,36 @@ function wireEvents() {
   });
 }
 
-function init() {
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator && !IS_ANDROID_APP) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+}
+
+async function init() {
+  if (IS_ANDROID_APP && els.androidAppLink) {
+    els.androidAppLink.hidden = true;
+  }
+
   renderCategories();
   renderPresetThumbs();
+  updateCharCounts();
+  syncSearchClearButton();
   wireEvents();
+  registerServiceWorker();
 
   onAuthStateChanged(auth, (user) => {
     state.user = user || null;
     updateAuthButton();
     if (user) {
+      els.authFallbackBanner.hidden = true;
       attachUserListeners(user);
     } else {
       clearUserListeners();
       state.myListings = [];
+      state.savedListingsMap = new Map();
       state.favoriteIds = new Set();
       state.receivedInquiries = [];
       state.sentInquiries = [];
@@ -1069,7 +1493,13 @@ function init() {
     }
   });
 
-  fetchPublicListings();
+  await fetchPublicListings();
+
+  // Open shared listing deep link (?listing=<id>)
+  const deepLinkId = new URLSearchParams(window.location.search).get('listing');
+  if (deepLinkId) {
+    openDetailModalById(deepLinkId);
+  }
 }
 
 init();
