@@ -16,6 +16,8 @@
 !public/**
 !android/
 !android/**
+!releases/
+!releases/*.apk
 android/build/
 android/dist/
 android/*.jks

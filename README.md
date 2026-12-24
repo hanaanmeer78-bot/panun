@@ -3,6 +3,7 @@
 **PANUN QLX** (*Our Own Marketplace*) is a local buy-and-sell classifieds web application tailored for **Jammu & Kashmir**.
 
 - **Live App:** https://panun-qlx-66787493056.asia-southeast1.run.app
+- **Android APK (v1.0.0):** [Download panun-qlx-v1.0.0.apk](https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx-v1.0.0.apk) *(~746 KB, Android 7.0+)*
 
 ## Features
 
