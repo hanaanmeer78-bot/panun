@@ -551,6 +551,20 @@ public final class MarketplaceApi {
     }
 
     private String http(String method, String urlStr, String jsonBody, String bearerToken) throws Exception {
+        try {
+            return httpOnce(method, urlStr, jsonBody, bearerToken);
+        } catch (Exception e) {
+            String msg = e.getMessage();
+            if (bearerToken != null && !bearerToken.isEmpty()
+                    && msg != null && (msg.contains("HTTP 401") || msg.contains("UNAUTHENTICATED"))) {
+                Models.AuthUser refreshed = authManager.forceRefreshUser();
+                return httpOnce(method, urlStr, jsonBody, refreshed.idToken);
+            }
+            throw e;
+        }
+    }
+
+    private String httpOnce(String method, String urlStr, String jsonBody, String bearerToken) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setRequestMethod(method);
         conn.setConnectTimeout(15000);
@@ -590,11 +604,18 @@ public final class MarketplaceApi {
         return t.length() > max ? t.substring(0, max) : t;
     }
 
-    private static String friendlyError(Exception e, String fallback) {
+    private String friendlyError(Exception e, String fallback) {
         String msg = e.getMessage();
         if (msg == null || msg.isEmpty()) return fallback;
         if (msg.contains("HTTP 403") || msg.contains("PERMISSION_DENIED")) {
-            return "Action not permitted. Please sign in and try again.";
+            if (!authManager.isSignedIn()) {
+                return "Please sign in with Google to continue.";
+            }
+            String detail = extractApiErrorMessage(msg);
+            if (!detail.isEmpty() && !detail.toLowerCase().contains("missing or insufficient")) {
+                return "Permission denied: " + detail;
+            }
+            return "Could not complete request (403). Please check listing details or sign out & sign back in.";
         }
         if (msg.contains("HTTP 401") || msg.contains("UNAUTHENTICATED")) {
             return "Your session expired. Please sign in again.";
@@ -602,9 +623,25 @@ public final class MarketplaceApi {
         if (msg.contains("UnknownHostException") || msg.contains("ConnectException") || msg.contains("SocketTimeoutException")) {
             return "No internet connection. Please check your data or Wi-Fi.";
         }
-        if (msg.startsWith("Please sign in") || msg.startsWith("You cannot") || msg.startsWith("Session expired")) {
+        if (msg.startsWith("Please sign in") || msg.startsWith("You cannot")
+                || msg.startsWith("Session expired") || msg.startsWith("Unable to refresh")) {
             return msg;
         }
         return fallback;
+    }
+
+    private static String extractApiErrorMessage(String raw) {
+        int brace = raw.indexOf('{');
+        if (brace < 0) return "";
+        try {
+            JSONObject obj = new JSONObject(raw.substring(brace));
+            if (obj.has("error")) {
+                Object err = obj.get("error");
+                if (err instanceof JSONObject) {
+                    return ((JSONObject) err).optString("message", "");
+                }
+            }
+        } catch (Exception ignored) {}
+        return "";
     }
 }

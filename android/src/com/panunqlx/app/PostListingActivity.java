@@ -50,7 +50,7 @@ public class PostListingActivity extends Activity {
     private Models.Listing editing;
 
     private EditText titleInput, priceInput, localityInput, descInput, urlInput;
-    private TextView titleCount, descCount, photoHint, errorBanner;
+    private TextView titleCount, descCount, photoHint, errorBanner, accountBanner;
     private Spinner categorySpinner, conditionSpinner, districtSpinner;
     private Switch negotiableSwitch;
     private ImageView previewImg;
@@ -111,6 +111,26 @@ public class PostListingActivity extends Activity {
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 16), UiKit.dp(this, 16), UiKit.dp(this, 32));
+
+        // Account status chip so users immediately see who they're posting as
+        accountBanner = new TextView(this);
+        accountBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        accountBanner.setTypeface(Typeface.DEFAULT_BOLD);
+        accountBanner.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 8), UiKit.dp(this, 12), UiKit.dp(this, 8));
+        accountBanner.setOnClickListener(v -> {
+            if (!authManager.isSignedIn()) {
+                startActivityForResult(authManager.createGoogleSignInClient().getSignInIntent(), RC_GOOGLE_SIGN_IN);
+            }
+        });
+        form.addView(accountBanner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        updateAccountBanner();
+        if (!authManager.isSignedIn()) {
+            authManager.trySilentRestoreAsync(new AuthManager.Callback<Models.AuthUser>() {
+                @Override public void onSuccess(Models.AuthUser user) { updateAccountBanner(); }
+                @Override public void onError(String message) { updateAccountBanner(); }
+            });
+        }
 
         // Title
         titleCount = labelWithCounter(form, "Ad Title", "0/100");
@@ -362,8 +382,25 @@ public class PostListingActivity extends Activity {
         }
 
         if (!authManager.isSignedIn()) {
-            Toast.makeText(this, "Sign in with Google to publish your ad.", Toast.LENGTH_SHORT).show();
-            startActivityForResult(authManager.createGoogleSignInClient().getSignInIntent(), RC_GOOGLE_SIGN_IN);
+            submitBtn.setEnabled(false);
+            submitBtn.setText("Checking account...");
+            authManager.trySilentRestoreAsync(new AuthManager.Callback<Models.AuthUser>() {
+                @Override
+                public void onSuccess(Models.AuthUser user) {
+                    updateAccountBanner();
+                    submitBtn.setEnabled(true);
+                    submitBtn.setText(editing != null ? "Save Changes" : "Publish Listing");
+                    onSubmitClicked();
+                }
+
+                @Override
+                public void onError(String message) {
+                    submitBtn.setEnabled(true);
+                    submitBtn.setText(editing != null ? "Save Changes" : "Publish Listing");
+                    Toast.makeText(PostListingActivity.this, "Sign in with Google to publish your ad.", Toast.LENGTH_SHORT).show();
+                    startActivityForResult(authManager.createGoogleSignInClient().getSignInIntent(), RC_GOOGLE_SIGN_IN);
+                }
+            });
             return;
         }
 
@@ -448,6 +485,7 @@ public class PostListingActivity extends Activity {
                         new AuthManager.Callback<Models.AuthUser>() {
                             @Override
                             public void onSuccess(Models.AuthUser user) {
+                                updateAccountBanner();
                                 Toast.makeText(PostListingActivity.this,
                                         "Signed in as " + user.displayName, Toast.LENGTH_SHORT).show();
                                 onSubmitClicked();
@@ -455,6 +493,7 @@ public class PostListingActivity extends Activity {
 
                             @Override
                             public void onError(String message) {
+                                updateAccountBanner();
                                 showError(message);
                             }
                         }
@@ -464,6 +503,20 @@ public class PostListingActivity extends Activity {
                     showError("Google Sign-In failed (" + e.getStatusCode() + ").");
                 }
             }
+        }
+    }
+
+    private void updateAccountBanner() {
+        if (accountBanner == null) return;
+        Models.AuthUser u = authManager.getCurrentUser();
+        if (u != null) {
+            accountBanner.setText("✓ Posting as " + u.displayName + (u.email.isEmpty() ? "" : " (" + u.email + ")"));
+            accountBanner.setTextColor(getColor(R.color.brand_green));
+            accountBanner.setBackground(UiKit.roundRect(getColor(R.color.brand_tint), 9, this));
+        } else {
+            accountBanner.setText("Not signed in — tap here to sign in with Google");
+            accountBanner.setTextColor(getColor(R.color.brand_saffron));
+            accountBanner.setBackground(UiKit.roundRect(getColor(R.color.saffron_tint), 9, this));
         }
     }
 

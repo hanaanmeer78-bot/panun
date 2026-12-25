@@ -1697,6 +1697,25 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        updateAccountButton();
+        updateBottomNavStyles();
+        if (!authManager.isSignedIn()) {
+            authManager.trySilentRestoreAsync(new AuthManager.Callback<Models.AuthUser>() {
+                @Override
+                public void onSuccess(Models.AuthUser user) {
+                    updateAccountButton();
+                    refreshUserData();
+                    renderActiveTab();
+                }
+
+                @Override public void onError(String message) {}
+            });
+        }
+    }
+
+    @Override
     @Deprecated
     public void onBackPressed() {
         handleBackAction();

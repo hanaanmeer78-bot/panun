@@ -2,9 +2,9 @@
 
 **PANUN QLX** (*Our Own Marketplace*) is a local buy-and-sell classifieds platform for **Jammu & Kashmir**, available as both a **full native Android app** and a **web app**.
 
-- **Android App (v2.1.0 — Full Native, No WebView):** [Download panun-qlx-v2.1.0.apk](https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx-v2.1.0.apk) *(~3.3 MB, Android 7.0+, `com.panunqlx.app`, versionCode `4`)*
+- **Android App (v2.1.1 — Full Native, No WebView):** [Download panun-qlx-v2.1.1.apk](https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx-v2.1.1.apk) *(~3.3 MB, Android 7.0+, `com.panunqlx.app`, versionCode `5`)*
 - **Live Web App:** https://panun-qlx-66787493056.asia-southeast1.run.app
-- **Upgrade note:** If upgrading from `v1.0.0`, uninstall `v1.0.0` once first (different signing key). `v1.1.0` / `v2.0.0` → `v2.1.0` upgrades seamlessly in place (same signing key, registered in Firebase Android App `1:66787493056:android:fcc2af72750ae101cbd925`).
+- **Upgrade note:** If upgrading from `v1.0.0`, uninstall `v1.0.0` once first (different signing key). `v1.1.0` / `v2.0.0` / `v2.1.0` → `v2.1.1` upgrades seamlessly in place (same signing key, registered in Firebase Android App `1:66787493056:android:fcc2af72750ae101cbd925`).
 
 ## Native Android App (`v2.1.0`)
 
