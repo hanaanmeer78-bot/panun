@@ -13,9 +13,9 @@ public final class Constants {
     public static final String API_BASE = "https://panun-qlx-66787493056.asia-southeast1.run.app";
     public static final String APP_HOST = "panun-qlx-66787493056.asia-southeast1.run.app";
     public static final String APP_DOWNLOAD_URL =
-            "https://github.com/hanaanmeer78-bot/panun/releases/latest/download/panun-qlx.apk";
+            "https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx.apk";
     public static final String GITHUB_RELEASES_URL =
-            "https://github.com/hanaanmeer78-bot/panun/releases/latest";
+            "https://github.com/hanaanmeer78-bot/panun/releases/tag/v2.2.0";
     public static final String OWNER_UPI_ID = "hanaanmeer78-1@okicici";
     public static final String OWNER_UPI_PAYEE = "PANUN QLX";
     public static final String ADMIN_EMAIL = "hanaanmeer78@gmail.com";

@@ -2,8 +2,8 @@
 
 **PANUN QLX** (*Our Own Marketplace*) is a local buy-and-sell classifieds platform for **Jammu & Kashmir**, available as both a **full native Android app** and a **web app**.
 
-- **Android App (Latest — v2.2.0, Full Native, No WebView):** [Download panun-qlx.apk](https://github.com/hanaanmeer78-bot/panun/releases/latest/download/panun-qlx.apk) *(~3.3 MB, Android 7.0+, `com.panunqlx.app`, versionCode `6`)*
-- **All Releases:** https://github.com/hanaanmeer78-bot/panun/releases
+- **Android App (Latest — v2.2.0, Full Native, No WebView):** [Download panun-qlx.apk](https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx.apk) *(~3.3 MB, Android 7.0+, `com.panunqlx.app`, versionCode `6`)*
+- **Release Notes:** https://github.com/hanaanmeer78-bot/panun/releases/tag/v2.2.0
 - **Live Web App:** https://panun-qlx-66787493056.asia-southeast1.run.app
 - **Upgrade note:** If upgrading from `v1.0.0`, uninstall `v1.0.0` once first (different signing key). `v1.1.0` / `v2.0.0` / `v2.1.x` → `v2.2.0` upgrades seamlessly in place (same signing key, registered in Firebase Android App `1:66787493056:android:fcc2af72750ae101cbd925`).
 
@@ -11,7 +11,7 @@
 
 Built with pure native Android UI (`android.jar` API 35 + Google Play Services Auth + AndroidX SwipeRefreshLayout) — **zero WebView, zero browser redirects, zero `firebaseapp.com` popups**:
 
-- **Inbuilt WhatsApp Sharing (`ShareHelper.java`):** Share the app directly on WhatsApp (or WhatsApp Business, with system share fallback) using the permanent GitHub Release APK download link (`https://github.com/hanaanmeer78-bot/panun/releases/latest/download/panun-qlx.apk`) from the Explore hero banner, Account dialog, or any Listing Detail screen (`WhatsApp` + `Share`).
+- **Inbuilt WhatsApp Sharing (`ShareHelper.java`):** Share the app directly on WhatsApp (or WhatsApp Business, with system share fallback) using the permanent direct GitHub APK download link (`https://github.com/hanaanmeer78-bot/panun/raw/main/releases/panun-qlx.apk`) from the Explore hero banner, Account dialog, or any Listing Detail screen (`WhatsApp` + `Share`).
 - **Boost / Feature Ads via UPI (`BoostAdActivity`):** Sellers can promote active ads to the top of Explore with 3 plans (**₹49 / 3 Days**, **₹99 / 7 Days**, **₹249 / 30 Days**) by paying to **`hanaanmeer78-1@okicici`** via any UPI app (`upi://pay` intent or copyable UPI ID) and submitting their UTR reference ID. Requests are saved in Cloud Firestore (`boostRequests`) and verified inside the app's **Boost Requests (Admin)** dialog when signed in as the admin account (`hanaanmeer78@gmail.com`).
 - **In-App Google Sign-In:** Shared process-wide session cache (`AuthManager.java`) with synchronous persistence, automatic silent restore via Google Play Services, automatic `HTTP 401` token-refresh retry, and live account indicator in the Post Ad screen.
 - **Explore Screen:** Emerald header, district picker for all **20 J&K districts**, live debounced search with clear button, Dal Lake hero banner (bundled offline), category chips, sort picker, active filter pills, pull-to-refresh, and a 2-column native listing card grid.
