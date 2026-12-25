@@ -300,6 +300,22 @@ public class ListingDetailActivity extends Activity {
                 } catch (Exception ignored) {}
             });
             actionCard.addView(editBtn, ebLp);
+
+            if (!isSold && !item.isFeatured) {
+                Button boostBtn = UiKit.pillButton(this, "★ Boost / Feature This Ad (from ₹49)",
+                        getColor(R.color.brand_saffron), Color.WHITE, 10);
+                LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(this, 46));
+                bbLp.topMargin = UiKit.dp(this, 8);
+                boostBtn.setOnClickListener(v -> {
+                    try {
+                        Intent bi = new Intent(this, BoostAdActivity.class);
+                        bi.putExtra(BoostAdActivity.EXTRA_LISTING_JSON, item.toApiJson().toString());
+                        startActivity(bi);
+                    } catch (Exception ignored) {}
+                });
+                actionCard.addView(boostBtn, bbLp);
+            }
         } else if (isSold) {
             TextView soldNote = new TextView(this);
             soldNote.setText("This item has been marked as sold and is no longer accepting offers.");

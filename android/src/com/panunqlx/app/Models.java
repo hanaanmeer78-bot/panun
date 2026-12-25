@@ -36,6 +36,10 @@ public final class Models {
         public boolean isExpiredSoon() {
             return System.currentTimeMillis() >= (expiresAtMs - 120_000L);
         }
+
+        public boolean isAdmin() {
+            return Constants.ADMIN_EMAIL.equalsIgnoreCase(email);
+        }
     }
 
     public static final class Listing {
@@ -177,6 +181,48 @@ public final class Models {
             q.createdAt = readString(f, "createdAt", "");
             q.updatedAt = readString(f, "updatedAt", "");
             return q;
+        }
+    }
+
+    public static final class BoostRequest {
+        public String id;
+        public String listingId;
+        public String listingTitle;
+        public String ownerId;
+        public String ownerName;
+        public String planId;
+        public int amount;
+        public String utrNumber;
+        public String upiId;
+        public String status;
+        public String createdAt;
+        public String updatedAt;
+
+        public String planLabel() {
+            if ("3d".equals(planId)) return "3 Days Featured";
+            if ("30d".equals(planId)) return "30 Days Featured";
+            return "7 Days Featured";
+        }
+
+        public static BoostRequest fromFirestoreDoc(JSONObject doc) {
+            BoostRequest r = new BoostRequest();
+            String fullName = doc.optString("name", "");
+            r.id = fullName.contains("/") ? fullName.substring(fullName.lastIndexOf('/') + 1) : fullName;
+            JSONObject f = doc.optJSONObject("fields");
+            if (f == null) return r;
+            r.listingId = readString(f, "listingId", "");
+            r.listingTitle = readString(f, "listingTitle", "");
+            r.ownerId = readString(f, "ownerId", "");
+            r.ownerName = readString(f, "ownerName", "");
+            r.planId = readString(f, "planId", "7d");
+            r.amount = (int) Math.round(readNumber(f, "amount", 99));
+            r.utrNumber = readString(f, "utrNumber", "");
+            r.upiId = readString(f, "upiId", Constants.OWNER_UPI_ID);
+            String st = readString(f, "status", "pending");
+            r.status = ("approved".equals(st) || "rejected".equals(st)) ? st : "pending";
+            r.createdAt = readString(f, "createdAt", "");
+            r.updatedAt = readString(f, "updatedAt", "");
+            return r;
         }
     }
 

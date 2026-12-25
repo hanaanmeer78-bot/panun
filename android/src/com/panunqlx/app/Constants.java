@@ -12,6 +12,30 @@ public final class Constants {
 
     public static final String API_BASE = "https://panun-qlx-66787493056.asia-southeast1.run.app";
     public static final String APP_HOST = "panun-qlx-66787493056.asia-southeast1.run.app";
+    public static final String OWNER_UPI_ID = "hanaanmeer78-1@okicici";
+    public static final String OWNER_UPI_PAYEE = "PANUN QLX";
+    public static final String ADMIN_EMAIL = "hanaanmeer78@gmail.com";
+
+    public static final String[] BOOST_PLAN_IDS = {"3d", "7d", "30d"};
+    public static final String[] BOOST_PLAN_TITLES = {"3 Days Featured", "7 Days Featured", "30 Days Featured"};
+    public static final String[] BOOST_PLAN_SUBS = {
+            "Quick boost at the top of Explore",
+            "Most popular · Best visibility",
+            "Full month top-row spotlight"
+    };
+    public static final int[] BOOST_PLAN_AMOUNTS = {49, 99, 249};
+
+    public static String buildUpiUri(int amountInr, String note) {
+        try {
+            return "upi://pay?pa=" + java.net.URLEncoder.encode(OWNER_UPI_ID, "UTF-8")
+                    + "&pn=" + java.net.URLEncoder.encode(OWNER_UPI_PAYEE, "UTF-8")
+                    + "&am=" + amountInr
+                    + "&cu=INR"
+                    + "&tn=" + java.net.URLEncoder.encode(note, "UTF-8");
+        } catch (Exception e) {
+            return "upi://pay?pa=" + OWNER_UPI_ID + "&pn=PANUN%20QLX&am=" + amountInr + "&cu=INR";
+        }
+    }
 
     public static final String[] CATEGORIES = {
             "All",

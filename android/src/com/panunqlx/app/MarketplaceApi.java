@@ -398,6 +398,127 @@ public final class MarketplaceApi {
         });
     }
 
+    // --- Boost / Feature Ad via UPI (backed by boostRequests + admin review) ---
+
+    public void createBoostRequest(Models.Listing item, String planId, int amount, String utrNumber,
+                                   Callback<Models.BoostRequest> cb) {
+        executor.execute(() -> {
+            try {
+                Models.AuthUser u = authManager.ensureFreshUser();
+                String now = Constants.nowIsoUtc();
+                JSONObject f = new JSONObject();
+                f.put("listingId", Models.strVal(item.id));
+                f.put("listingTitle", Models.strVal(trimMax(item.title, 100)));
+                f.put("ownerId", Models.strVal(u.uid));
+                f.put("ownerName", Models.strVal(trimMax(u.displayName, 80)));
+                f.put("planId", Models.strVal(planId));
+                f.put("amount", Models.intVal(amount));
+                f.put("utrNumber", Models.strVal(utrNumber.trim()));
+                f.put("upiId", Models.strVal(Constants.OWNER_UPI_ID));
+                f.put("status", Models.strVal("pending"));
+                f.put("createdAt", Models.strVal(now));
+                f.put("updatedAt", Models.strVal(now));
+                JSONObject doc = new JSONObject(http(
+                        "POST",
+                        firestoreBase + "/boostRequests",
+                        new JSONObject().put("fields", f).toString(),
+                        u.idToken
+                ));
+                Models.BoostRequest created = Models.BoostRequest.fromFirestoreDoc(doc);
+                mainHandler.post(() -> cb.onSuccess(created));
+            } catch (Exception e) {
+                mainHandler.post(() -> cb.onError(friendlyError(e, "Could not submit boost request.")));
+            }
+        });
+    }
+
+    public void fetchMyBoostRequests(Callback<List<Models.BoostRequest>> cb) {
+        executor.execute(() -> {
+            try {
+                Models.AuthUser u = authManager.ensureFreshUser();
+                JSONArray docs = runEqQuery(u.idToken, "boostRequests", "ownerId", u.uid);
+                List<Models.BoostRequest> out = new ArrayList<>();
+                for (int i = 0; i < docs.length(); i++) {
+                    out.add(Models.BoostRequest.fromFirestoreDoc(docs.getJSONObject(i)));
+                }
+                Collections.sort(out, (a, b) -> String.valueOf(b.createdAt).compareTo(String.valueOf(a.createdAt)));
+                mainHandler.post(() -> cb.onSuccess(out));
+            } catch (Exception e) {
+                mainHandler.post(() -> cb.onError(friendlyError(e, "Could not load boost requests.")));
+            }
+        });
+    }
+
+    public void fetchAllBoostRequestsAdmin(Callback<List<Models.BoostRequest>> cb) {
+        executor.execute(() -> {
+            try {
+                Models.AuthUser u = authManager.ensureFreshUser();
+                JSONArray pendingDocs = runEqQuery(u.idToken, "boostRequests", "status", "pending");
+                List<Models.BoostRequest> out = new ArrayList<>();
+                Set<String> seenIds = new HashSet<>();
+                for (int i = 0; i < pendingDocs.length(); i++) {
+                    Models.BoostRequest r = Models.BoostRequest.fromFirestoreDoc(pendingDocs.getJSONObject(i));
+                    if (seenIds.add(r.id)) out.add(r);
+                }
+                Collections.sort(out, (a, b) -> String.valueOf(b.createdAt).compareTo(String.valueOf(a.createdAt)));
+
+                JSONObject resp = new JSONObject(http(
+                        "GET",
+                        firestoreBase + "/boostRequests?pageSize=50",
+                        null,
+                        u.idToken
+                ));
+                JSONArray recentDocs = resp.optJSONArray("documents");
+                List<Models.BoostRequest> others = new ArrayList<>();
+                if (recentDocs != null) {
+                    for (int i = 0; i < recentDocs.length(); i++) {
+                        Models.BoostRequest r = Models.BoostRequest.fromFirestoreDoc(recentDocs.getJSONObject(i));
+                        if (seenIds.add(r.id)) others.add(r);
+                    }
+                }
+                Collections.sort(others, (a, b) -> String.valueOf(b.createdAt).compareTo(String.valueOf(a.createdAt)));
+                out.addAll(others);
+                mainHandler.post(() -> cb.onSuccess(out));
+            } catch (Exception e) {
+                mainHandler.post(() -> cb.onError(friendlyError(e, "Could not load boost requests.")));
+            }
+        });
+    }
+
+    public void reviewBoostRequestAdmin(String requestId, String listingId, boolean approve, Callback<Void> cb) {
+        executor.execute(() -> {
+            try {
+                Models.AuthUser u = authManager.ensureFreshUser();
+                String now = Constants.nowIsoUtc();
+                if (approve) {
+                    JSONObject lf = new JSONObject();
+                    lf.put("isFeatured", Models.boolVal(true));
+                    lf.put("updatedAt", Models.strVal(now));
+                    String lMask = buildMask("isFeatured", "updatedAt");
+                    http(
+                            "PATCH",
+                            firestoreBase + "/listings/" + URLEncoder.encode(listingId, "UTF-8") + "?" + lMask,
+                            new JSONObject().put("fields", lf).toString(),
+                            u.idToken
+                    );
+                }
+                JSONObject rf = new JSONObject();
+                rf.put("status", Models.strVal(approve ? "approved" : "rejected"));
+                rf.put("updatedAt", Models.strVal(now));
+                String rMask = buildMask("status", "updatedAt");
+                http(
+                        "PATCH",
+                        firestoreBase + "/boostRequests/" + URLEncoder.encode(requestId, "UTF-8") + "?" + rMask,
+                        new JSONObject().put("fields", rf).toString(),
+                        u.idToken
+                );
+                mainHandler.post(() -> cb.onSuccess(null));
+            } catch (Exception e) {
+                mainHandler.post(() -> cb.onError(friendlyError(e, "Could not update boost request.")));
+            }
+        });
+    }
+
     // --- Internals ---
 
     private JSONArray runEqQuery(String idToken, String collectionId, String field, String value) throws Exception {

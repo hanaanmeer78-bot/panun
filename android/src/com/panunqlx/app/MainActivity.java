@@ -904,6 +904,18 @@ public class MainActivity extends Activity {
             topRow.addView(soldBtn, sLp);
             acts.addView(topRow);
 
+            if (!item.isSold() && !item.isFeatured) {
+                Button boostBtn = UiKit.pillButton(this, "★ Boost Ad (UPI)",
+                        getColor(R.color.brand_saffron), Color.WHITE, 7);
+                boostBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                boostBtn.setPadding(0, UiKit.dp(this, 4), 0, UiKit.dp(this, 4));
+                boostBtn.setOnClickListener(v -> openBoostListing(item));
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(this, 32));
+                bLp.topMargin = UiKit.dp(this, 5);
+                acts.addView(boostBtn, bLp);
+            }
+
             Button delBtn = UiKit.outlineButton(this, "Delete", getColor(R.color.danger), getColor(R.color.danger), 7);
             delBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             delBtn.setPadding(0, UiKit.dp(this, 4), 0, UiKit.dp(this, 4));
@@ -1143,11 +1155,9 @@ public class MainActivity extends Activity {
                     .setNegativeButton("Close", null)
                     .show();
         } else {
-            new AlertDialog.Builder(this)
+            AlertDialog.Builder builder = new AlertDialog.Builder(this)
                     .setTitle(u.displayName)
                     .setMessage(u.email + "\n\nSigned in natively with Google & Firebase Auth.")
-                    .setPositiveButton("Post Free Ad", (d, w) -> openPostListing())
-                    .setNeutralButton("Safety Tips", (d, w) -> showSafetyDialog())
                     .setNegativeButton("Sign Out", (d, w) -> authManager.signOut(() -> runOnUiThread(() -> {
                         myListings.clear();
                         favoriteIds.clear();
@@ -1158,9 +1168,150 @@ public class MainActivity extends Activity {
                         updateBottomNavStyles();
                         renderActiveTab();
                         Toast.makeText(this, "Signed out.", Toast.LENGTH_SHORT).show();
-                    })))
-                    .show();
+                    })));
+            if (u.isAdmin()) {
+                builder.setPositiveButton("Boost Requests", (d, w) -> showAdminBoostDialog());
+                builder.setNeutralButton("Safety Tips", (d, w) -> showSafetyDialog());
+            } else {
+                builder.setPositiveButton("Post Free Ad", (d, w) -> openPostListing());
+                builder.setNeutralButton("Safety Tips", (d, w) -> showSafetyDialog());
+            }
+            builder.show();
         }
+    }
+
+    private void openBoostListing(Models.Listing item) {
+        try {
+            Intent i = new Intent(this, BoostAdActivity.class);
+            i.putExtra(BoostAdActivity.EXTRA_LISTING_JSON, item.toApiJson().toString());
+            startActivityForResult(i, RC_DETAIL);
+        } catch (Exception ignored) {}
+    }
+
+    private void showAdminBoostDialog() {
+        Toast.makeText(this, "Loading boost requests...", Toast.LENGTH_SHORT).show();
+        api.fetchAllBoostRequestsAdmin(new MarketplaceApi.Callback<List<Models.BoostRequest>>() {
+            @Override
+            public void onSuccess(List<Models.BoostRequest> requests) {
+                ScrollView sv = new ScrollView(MainActivity.this);
+                LinearLayout list = new LinearLayout(MainActivity.this);
+                list.setOrientation(LinearLayout.VERTICAL);
+                list.setPadding(UiKit.dp(MainActivity.this, 16), UiKit.dp(MainActivity.this, 12),
+                        UiKit.dp(MainActivity.this, 16), UiKit.dp(MainActivity.this, 8));
+
+                if (requests.isEmpty()) {
+                    TextView empty = new TextView(MainActivity.this);
+                    empty.setText("No boost requests yet.\n\nSellers pay to " + Constants.OWNER_UPI_ID + " and submit their UTR here for your verification.");
+                    empty.setTextColor(getColor(R.color.ink_muted));
+                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                    list.addView(empty);
+                }
+
+                final AlertDialog[] holder = new AlertDialog[1];
+                for (Models.BoostRequest r : requests) {
+                    LinearLayout card = new LinearLayout(MainActivity.this);
+                    card.setOrientation(LinearLayout.VERTICAL);
+                    card.setBackground(UiKit.roundRectBorder(Color.WHITE, getColor(R.color.border), 1f, 10, MainActivity.this));
+                    card.setPadding(UiKit.dp(MainActivity.this, 12), UiKit.dp(MainActivity.this, 10),
+                            UiKit.dp(MainActivity.this, 12), UiKit.dp(MainActivity.this, 10));
+                    LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    cLp.bottomMargin = UiKit.dp(MainActivity.this, 10);
+
+                    LinearLayout head = new LinearLayout(MainActivity.this);
+                    head.setOrientation(LinearLayout.HORIZONTAL);
+                    head.setGravity(Gravity.CENTER_VERTICAL);
+                    TextView t = new TextView(MainActivity.this);
+                    t.setText(r.listingTitle);
+                    t.setTextColor(getColor(R.color.ink_dark));
+                    t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                    t.setTypeface(Typeface.DEFAULT_BOLD);
+                    head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    int stBg = "approved".equals(r.status) ? getColor(R.color.brand_tint)
+                            : "rejected".equals(r.status) ? getColor(R.color.danger_tint) : getColor(R.color.saffron_tint);
+                    int stFg = "approved".equals(r.status) ? getColor(R.color.brand_green)
+                            : "rejected".equals(r.status) ? getColor(R.color.danger) : getColor(R.color.brand_saffron);
+                    head.addView(UiKit.badge(MainActivity.this, r.status.toUpperCase(), stBg, stFg));
+                    card.addView(head);
+
+                    TextView meta = new TextView(MainActivity.this);
+                    meta.setText(r.ownerName + " · " + r.planLabel() + " · ₹" + r.amount + "\nUTR: " + r.utrNumber);
+                    meta.setTextColor(getColor(R.color.ink_muted));
+                    meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                    LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    mLp.topMargin = UiKit.dp(MainActivity.this, 4);
+                    card.addView(meta, mLp);
+
+                    if ("pending".equals(r.status)) {
+                        LinearLayout btnRow = new LinearLayout(MainActivity.this);
+                        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+                        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        brLp.topMargin = UiKit.dp(MainActivity.this, 8);
+
+                        Button approveBtn = UiKit.pillButton(MainActivity.this, "Approve & Feature",
+                                getColor(R.color.brand_green), Color.WHITE, 8);
+                        approveBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                        approveBtn.setOnClickListener(v -> {
+                            approveBtn.setEnabled(false);
+                            api.reviewBoostRequestAdmin(r.id, r.listingId, true, new MarketplaceApi.Callback<Void>() {
+                                @Override
+                                public void onSuccess(Void unused) {
+                                    Toast.makeText(MainActivity.this, "Approved! Ad is now Featured.", Toast.LENGTH_SHORT).show();
+                                    if (holder[0] != null) holder[0].dismiss();
+                                    refreshAll();
+                                }
+
+                                @Override
+                                public void onError(String message) {
+                                    approveBtn.setEnabled(true);
+                                    Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                                }
+                            });
+                        });
+                        LinearLayout.LayoutParams apLp = new LinearLayout.LayoutParams(0, UiKit.dp(MainActivity.this, 36), 1.4f);
+                        apLp.rightMargin = UiKit.dp(MainActivity.this, 6);
+                        btnRow.addView(approveBtn, apLp);
+
+                        Button rejectBtn = UiKit.outlineButton(MainActivity.this, "Reject",
+                                getColor(R.color.danger), getColor(R.color.danger), 8);
+                        rejectBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                        rejectBtn.setOnClickListener(v -> {
+                            rejectBtn.setEnabled(false);
+                            api.reviewBoostRequestAdmin(r.id, r.listingId, false, new MarketplaceApi.Callback<Void>() {
+                                @Override
+                                public void onSuccess(Void unused) {
+                                    Toast.makeText(MainActivity.this, "Request rejected.", Toast.LENGTH_SHORT).show();
+                                    if (holder[0] != null) holder[0].dismiss();
+                                }
+
+                                @Override
+                                public void onError(String message) {
+                                    rejectBtn.setEnabled(true);
+                                    Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                                }
+                            });
+                        });
+                        btnRow.addView(rejectBtn, new LinearLayout.LayoutParams(0, UiKit.dp(MainActivity.this, 36), 1f));
+                        card.addView(btnRow, brLp);
+                    }
+                    list.addView(card, cLp);
+                }
+
+                sv.addView(list);
+                holder[0] = new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Boost Requests (Admin)")
+                        .setView(sv)
+                        .setPositiveButton("Close", null)
+                        .show();
+            }
+
+            @Override
+            public void onError(String message) {
+                Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void showSafetyDialog() {

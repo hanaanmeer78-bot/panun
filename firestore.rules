@@ -21,11 +21,19 @@ rules_version = '2';
 //             sellerReply (string, <=1000), status ('open'|'replied'|'closed'),
 //             createdAt (ISO-8601 UTC string, immutable, <=40), updatedAt (ISO-8601 UTC string, <=40)
 //
+// - Collection /boostRequests/{requestId} (auto ID)
+//     fields: listingId (valid doc ID, <=128), listingTitle (string, matches listing.title, <=100),
+//             ownerId (string, == request.auth.uid on create, <=128), ownerName (string, <=80),
+//             planId ('3d'|'7d'|'30d'), amount (49|99|249 matching planId),
+//             utrNumber (string, 6..30 alphanumeric), upiId ('hanaanmeer78-1@okicici'),
+//             status ('pending'|'approved'|'rejected'),
+//             createdAt (ISO-8601 UTC string, immutable, <=40), updatedAt (ISO-8601 UTC string, <=40)
+//
 // Access Matrix:
 // - /listings/{listingId}
 //     get, list: owner only (public catalog browsed server-side via Admin SDK)
 //     create: authenticated user with ownerId == request.auth.uid, isFeatured == false, status == 'active', isPublic == true
-//     update: owner only; ownerId, isFeatured, createdAt immutable; status/isPublic synced
+//     update: owner only (ownerId, sellerName, isFeatured, createdAt immutable; status/isPublic synced); OR verified admin toggling isFeatured/updatedAt only
 //     delete: owner only
 // - /favorites/{favoriteId}
 //     get, list: owner only (ownerId == request.auth.uid)
@@ -37,11 +45,22 @@ rules_version = '2';
 //     create: authenticated buyer (buyerId == uid != sellerId) referencing an existing active listing with matching sellerId, listingTitle, and sellerName
 //     update: seller only when not closed; strictly sellerReply (non-empty when replied), status ('replied'|'closed'), updatedAt
 //     delete: denied
+// - /boostRequests/{requestId}
+//     get, list: owner (ownerId == uid) or verified admin (hanaanmeer78@gmail.com)
+//     create: authenticated owner referencing an existing active/public listing they own, exact planId/amount match, upiId == 'hanaanmeer78-1@okicici', status == 'pending'
+//     update: verified admin only from 'pending' -> 'approved'|'rejected' (strictly status, updatedAt)
+//     delete: denied
 
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAuthenticated() {
       return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'hanaanmeer78@gmail.com'
+        && request.auth.token.email_verified == true;
     }
 
     function hasRequiredFields(fields) {
@@ -187,6 +206,33 @@ service cloud.firestore {
         && isIsoTimestampString(data.updatedAt);
     }
 
+    function isValidBoostRequest(data) {
+      return hasRequiredFields([
+          'listingId', 'listingTitle', 'ownerId', 'ownerName',
+          'planId', 'amount', 'utrNumber', 'upiId',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'listingId', 'listingTitle', 'ownerId', 'ownerName',
+          'planId', 'amount', 'utrNumber', 'upiId',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidDocId(data.listingId)
+        && isNonEmptyString(data.listingTitle, 1, 100)
+        && isNonEmptyString(data.ownerId, 1, 128)
+        && isNonEmptyString(data.ownerName, 1, 80)
+        && (
+          (data.planId == '3d' && data.amount == 49)
+          || (data.planId == '7d' && data.amount == 99)
+          || (data.planId == '30d' && data.amount == 249)
+        )
+        && data.utrNumber is string && data.utrNumber.matches("^[A-Za-z0-9-]{6,30}$")
+        && data.upiId == 'hanaanmeer78-1@okicici'
+        && data.status in ['pending', 'approved', 'rejected']
+        && isIsoTimestampString(data.createdAt)
+        && isIsoTimestampString(data.updatedAt);
+    }
+
     match /listings/{listingId} {
       allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
 
@@ -199,9 +245,13 @@ service cloud.firestore {
         && isValidListing(request.resource.data);
 
       allow update: if isAuthenticated()
-        && resource.data.ownerId == request.auth.uid
-        && areImmutableFieldsUnchanged(['ownerId', 'sellerName', 'isFeatured', 'createdAt'])
-        && isValidListing(request.resource.data);
+        && isValidListing(request.resource.data)
+        && (
+          (resource.data.ownerId == request.auth.uid
+            && areImmutableFieldsUnchanged(['ownerId', 'sellerName', 'isFeatured', 'createdAt']))
+          || (isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isFeatured', 'updatedAt']))
+        );
 
       allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
     }
@@ -250,6 +300,30 @@ service cloud.firestore {
         && isValidInquiry(request.resource.data)
         && (request.resource.data.status != 'replied' || request.resource.data.sellerReply.trim().size() > 0)
         && (request.resource.data.status != 'closed' || request.resource.data.sellerReply == resource.data.sellerReply);
+
+      allow delete: if false;
+    }
+
+    match /boostRequests/{requestId} {
+      allow get, list: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isAuthenticated()
+        && isValidDocId(requestId)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && isValidBoostRequest(request.resource.data)
+        && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.ownerId == request.auth.uid
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.title == request.resource.data.listingTitle
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.status == 'active'
+        && get(/databases/$(database)/documents/listings/$(request.resource.data.listingId)).data.isPublic == true;
+
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['approved', 'rejected']
+        && isValidBoostRequest(request.resource.data);
 
       allow delete: if false;
     }
