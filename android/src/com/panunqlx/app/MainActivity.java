@@ -406,18 +406,28 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hbLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hbLp.topMargin = UiKit.dp(this, 12);
-        Button postCta = UiKit.pillButton(this, "Post a Free Ad", Color.WHITE, getColor(R.color.brand_green), 9);
-        postCta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        Button postCta = UiKit.pillButton(this, "Post Ad", Color.WHITE, getColor(R.color.brand_green), 9);
+        postCta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        postCta.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 6), UiKit.dp(this, 12), UiKit.dp(this, 6));
         postCta.setOnClickListener(v -> openPostListing());
         hBtns.addView(postCta, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 36)));
-        Button myAdsCta = UiKit.pillButton(this, "My Listings", Color.argb(55, 255, 255, 255), Color.WHITE, 9);
-        myAdsCta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        Button myAdsCta = UiKit.pillButton(this, "My Ads", Color.argb(55, 255, 255, 255), Color.WHITE, 9);
+        myAdsCta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        myAdsCta.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 6), UiKit.dp(this, 12), UiKit.dp(this, 6));
         myAdsCta.setOnClickListener(v -> switchTab(TAB_MY_ADS));
         LinearLayout.LayoutParams maLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 36));
-        maLp.leftMargin = UiKit.dp(this, 8);
+        maLp.leftMargin = UiKit.dp(this, 7);
         hBtns.addView(myAdsCta, maLp);
+        Button waShareCta = UiKit.pillButton(this, "Share App", Color.parseColor("#128C7E"), Color.WHITE, 9);
+        waShareCta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        waShareCta.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 6), UiKit.dp(this, 12), UiKit.dp(this, 6));
+        waShareCta.setOnClickListener(v -> ShareHelper.shareAppOnWhatsApp(this));
+        LinearLayout.LayoutParams waLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 36));
+        waLp.leftMargin = UiKit.dp(this, 7);
+        hBtns.addView(waShareCta, waLp);
         heroCopy.addView(hBtns, hbLp);
         hero.addView(heroCopy);
         wrap.addView(hero, new LinearLayout.LayoutParams(
@@ -1151,8 +1161,8 @@ public class MainActivity extends Activity {
                     .setTitle("Welcome to PANUN QLX")
                     .setMessage("Sign in with Google right inside the app to post ads, save favorites, and message buyers & sellers — no browser needed.")
                     .setPositiveButton("Sign in with Google", (d, w) -> launchGoogleSignIn(null))
-                    .setNeutralButton("Safety Tips", (d, w) -> showSafetyDialog())
-                    .setNegativeButton("Close", null)
+                    .setNeutralButton("Share App (WhatsApp)", (d, w) -> ShareHelper.shareAppOnWhatsApp(this))
+                    .setNegativeButton("Safety Tips", (d, w) -> showSafetyDialog())
                     .show();
         } else {
             AlertDialog.Builder builder = new AlertDialog.Builder(this)
@@ -1171,9 +1181,9 @@ public class MainActivity extends Activity {
                     })));
             if (u.isAdmin()) {
                 builder.setPositiveButton("Boost Requests", (d, w) -> showAdminBoostDialog());
-                builder.setNeutralButton("Safety Tips", (d, w) -> showSafetyDialog());
+                builder.setNeutralButton("Share App (WhatsApp)", (d, w) -> ShareHelper.shareAppOnWhatsApp(this));
             } else {
-                builder.setPositiveButton("Post Free Ad", (d, w) -> openPostListing());
+                builder.setPositiveButton("Share App (WhatsApp)", (d, w) -> ShareHelper.shareAppOnWhatsApp(this));
                 builder.setNeutralButton("Safety Tips", (d, w) -> showSafetyDialog());
             }
             builder.show();

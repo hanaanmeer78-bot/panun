@@ -84,6 +84,15 @@ public class ListingDetailActivity extends Activity {
         btLp.leftMargin = UiKit.dp(this, 4);
         topBar.addView(barTitle, btLp);
 
+        Button waTop = UiKit.pillButton(this, "WhatsApp", Color.parseColor("#128C7E"), Color.WHITE, 8);
+        waTop.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        waTop.setPadding(UiKit.dp(this, 10), UiKit.dp(this, 6), UiKit.dp(this, 10), UiKit.dp(this, 6));
+        waTop.setOnClickListener(v -> ShareHelper.shareListingOnWhatsApp(this, item));
+        LinearLayout.LayoutParams waLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 36));
+        waLp.rightMargin = UiKit.dp(this, 6);
+        topBar.addView(waTop, waLp);
+
         Button shareTop = UiKit.pillButton(this, "Share", Color.argb(42, 255, 255, 255), Color.WHITE, 8);
         shareTop.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         shareTop.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 6), UiKit.dp(this, 12), UiKit.dp(this, 6));
@@ -438,13 +447,7 @@ public class ListingDetailActivity extends Activity {
     }
 
     private void shareListing() {
-        if (item == null) return;
-        String text = item.title + " — " + Constants.formatPrice(item.price)
-                + " (" + item.district + ")\n" + Constants.shareUrlForListing(item.id);
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_TEXT, text);
-        startActivity(Intent.createChooser(send, "Share Listing"));
+        ShareHelper.shareListingGeneric(this, item);
     }
 
     private void runWithAuth(Runnable action) {
